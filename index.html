@@ -500,6 +500,9 @@
     .seg button { height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ink-3); cursor: pointer; transition: background-color .18s, color .18s; }
     .seg button:hover { color: var(--ink); }
     .seg button[aria-pressed="true"] { background: var(--raised-2); color: var(--ink); }
+    .seg.ach-pct-seg { height: auto; min-height: 32px; flex-wrap: wrap; }
+    .seg.ach-pct-seg button { height: 26px; padding: 0 9px; font-size: 11px; font-weight: 700; }
+    .seg.ach-pct-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
     /* ===== Dashboard & Overview 6-KPI Row ===== */
     .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px; margin-bottom: 24px; }
@@ -2036,6 +2039,43 @@
                 </thead>
                 <tbody id="total-bank-tbody"></tbody>
                 <tfoot id="total-bank-tfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <!-- TARGET ACHIEVED CALLERS (100%+) -->
+          <div class="sheet">
+            <div class="sheet-head flex-wrap" id="total-achieved-callers-head">
+              <span class="side-l"><b>Shaha Finlease</b></span>
+              <h2 id="total-achieved-callers-title">Target Achieved Callers (100%+)</h2>
+              <div class="side-r flex items-center gap-2.5 flex-wrap justify-end">
+                <div class="seg ach-pct-seg" role="group" aria-label="Target Achieved Threshold">
+                  <button type="button" data-ach-pct="70" aria-pressed="false" onclick="setTotalAchievedMinPct(70)">70%+</button>
+                  <button type="button" data-ach-pct="80" aria-pressed="false" onclick="setTotalAchievedMinPct(80)">80%+</button>
+                  <button type="button" data-ach-pct="90" aria-pressed="false" onclick="setTotalAchievedMinPct(90)">90%+</button>
+                  <button type="button" data-ach-pct="100" aria-pressed="true" onclick="setTotalAchievedMinPct(100)">100%+</button>
+                  <button type="button" data-ach-pct="120" aria-pressed="false" onclick="setTotalAchievedMinPct(120)">120%+</button>
+                </div>
+                <span id="total-achieved-callers-count" class="font-semibold">0 Callers</span>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="w-12">Sr. No</th>
+                    <th class="l">Caller Name</th>
+                    <th class="l">Manager</th>
+                    <th>Branch</th>
+                    <th>Target 100% (₹)</th>
+                    <th>MTD (Before Today)</th>
+                    <th>Today</th>
+                    <th>Total (Paid Data)</th>
+                    <th>Achieved %</th>
+                  </tr>
+                </thead>
+                <tbody id="total-achieved-callers-tbody"></tbody>
+                <tfoot id="total-achieved-callers-tfoot"></tfoot>
               </table>
             </div>
           </div>
@@ -4268,7 +4308,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261130_154500";
+    const APP_BUILD_ID = "BUILD_20261130_173000";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://iidqsjjkhoxehzmzrjho.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpZHFzampraG94ZWh6bXpyamhvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NzkzNjIsImV4cCI6MjEwODE1NTM2Mn0.rZL7Ebnpjp89qcR6i3Pvzytwefb3__gidew226yyDj0';
@@ -15543,7 +15583,114 @@ const CANONICAL_CALLER_DIRECTORY = {
           </tr>`;
       }
 
+      renderTotalAchievedCallersTable(pureCallersList, isGlobalTotalView);
+
       if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    }
+
+    function setTotalAchievedMinPct(minPct) {
+      const allowed = [70, 80, 90, 100, 120];
+      const nextPct = allowed.includes(Number(minPct)) ? Number(minPct) : 100;
+      window.__totalAchievedMinPct = nextPct;
+      if (window.__totalAchievedLastContext) {
+        renderTotalAchievedCallersTable(window.__totalAchievedLastContext.callersList, window.__totalAchievedLastContext.isGlobalView);
+      }
+    }
+
+    /** Render callers meeting the selected >=% target threshold at the bottom of Overall Summary. */
+    function renderTotalAchievedCallersTable(callersList, isGlobalView) {
+      const allowed = [70, 80, 90, 100, 120];
+      const minPct = allowed.includes(Number(window.__totalAchievedMinPct)) ? Number(window.__totalAchievedMinPct) : 100;
+      window.__totalAchievedMinPct = minPct;
+      if (Array.isArray(callersList)) {
+        window.__totalAchievedLastContext = { callersList, isGlobalView: Boolean(isGlobalView) };
+      } else if (window.__totalAchievedLastContext) {
+        callersList = window.__totalAchievedLastContext.callersList;
+        isGlobalView = window.__totalAchievedLastContext.isGlobalView;
+      }
+
+      document.querySelectorAll('.ach-pct-seg button[data-ach-pct]').forEach(btn => {
+        const active = Number(btn.getAttribute('data-ach-pct')) === minPct;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      const achievedCallers = (Array.isArray(callersList) ? callersList : [])
+        .filter(o => {
+          if (!o || isManagerEntityRow(o) || isManagerName(o.name) || isCallerExited(o) || isOfficerTombstoned(o)) return false;
+          const t = Number(o.target) || 0;
+          if (t <= 0) return false;
+          const pct = (o.achieved !== undefined && o.achieved !== null)
+            ? (Number(o.achieved) || 0)
+            : Math.round(((Number(o.total) || 0) / t) * 100);
+          return pct >= minPct;
+        })
+        .sort((a, b) => ((Number(b.achieved) || 0) - (Number(a.achieved) || 0)) || ((Number(b.total) || 0) - (Number(a.total) || 0)) || String(a.name || '').localeCompare(String(b.name || '')));
+
+      window.__currentTotalAchievedCallers = achievedCallers;
+
+      const titleEl = document.getElementById('total-achieved-callers-title');
+      const pctTag = `${minPct}%+`;
+      if (titleEl) titleEl.innerText = `${isGlobalView ? 'Target Achieved Callers' : 'Team Target Achieved Callers'} (${pctTag})`;
+      const countEl = document.getElementById('total-achieved-callers-count');
+      if (countEl) countEl.innerText = `${achievedCallers.length} ${achievedCallers.length === 1 ? 'Caller' : 'Callers'}`;
+
+      const tbody = document.getElementById('total-achieved-callers-tbody');
+      const tfoot = document.getElementById('total-achieved-callers-tfoot');
+
+      let sumTarget = 0, sumMtd = 0, sumToday = 0, sumTotal = 0;
+      if (tbody) {
+        if (achievedCallers.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-slate-400">No caller has achieved ${pctTag} target yet.</td></tr>`;
+        } else {
+          tbody.innerHTML = achievedCallers.map((o, i) => {
+            const target = Math.round(Number(o.target) || 0);
+            const mtd = Math.round(Number(o.aoy) || 0);
+            const today = Math.round(Number(o.today) || 0);
+            const total = Math.round(Number(o.total) || 0);
+            const ach = Math.round(Number(o.achieved) || (target > 0 ? Math.round((total / target) * 100) : 0));
+            sumTarget += target;
+            sumMtd += mtd;
+            sumToday += today;
+            sumTotal += total;
+            const br = typeof getBranchForManager === 'function' ? (getBranchForManager(o.manager) || o.branch || '-') : (o.branch || '-');
+            const achBg = typeof getAchievedBgColor === 'function' ? getAchievedBgColor(ach) : '#16a34a';
+            const rowCls = i % 2 === 0 ? 'bg-white' : 'bg-[#f2f2f2]';
+            return `
+              <tr class="${rowCls}">
+                <td class="py-2 px-2 text-center num">${i + 1}</td>
+                <td class="py-2 px-3 l text-left">
+                  <div class="font-bold text-slate-900">${escHtml(formatCallerDisplayName(o.name))}</div>
+                  ${o.emp_code ? `<div class="text-[10px] font-semibold text-slate-500">${escHtml(String(o.emp_code))}</div>` : ''}
+                </td>
+                <td class="py-2 px-3 l text-left font-semibold text-slate-700">${escHtml(String(o.manager || '-').toUpperCase())}</td>
+                <td class="py-2 px-2 text-center font-semibold text-slate-600">${escHtml(String(br || '-').toUpperCase())}</td>
+                <td class="py-2 px-2 text-center num font-semibold text-slate-700">${target.toLocaleString('en-IN')}</td>
+                <td class="py-2 px-2 text-center num">${mtd.toLocaleString('en-IN')}</td>
+                <td class="py-2 px-2 text-center num ${today > 0 ? 'amt-today font-bold' : 'amt-zero'}">${today.toLocaleString('en-IN')}</td>
+                <td class="py-2 px-2 text-center num font-black text-slate-900">${total.toLocaleString('en-IN')}</td>
+                <td class="py-2 px-2 text-center num">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold text-white" style="background:${achBg};">${ach}%</span>
+                </td>
+              </tr>`;
+          }).join('');
+        }
+      }
+      if (tfoot) {
+        if (achievedCallers.length === 0) {
+          tfoot.innerHTML = '';
+        } else {
+          const overallAch = sumTarget > 0 ? Math.round((sumTotal / sumTarget) * 100) : 0;
+          tfoot.innerHTML = `
+            <tr class="bg-[#174375] text-white">
+              <td colspan="4" class="py-2.5 px-3 text-center border border-[#174375] text-[#ffeb3b] font-black tracking-wider uppercase text-xs sm:text-sm">GRAND TOTAL (${achievedCallers.length} ${achievedCallers.length === 1 ? 'CALLER' : 'CALLERS'})</td>
+              <td class="py-2.5 px-2 text-center border border-[#174375] font-mono-num text-[#ffeb3b]">${sumTarget.toLocaleString('en-IN')}</td>
+              <td class="py-2.5 px-2 text-center border border-[#174375] font-mono-num text-[#ffeb3b]">${sumMtd.toLocaleString('en-IN')}</td>
+              <td class="py-2.5 px-2 text-center border border-[#174375] font-mono-num text-[#ffeb3b]">${sumToday.toLocaleString('en-IN')}</td>
+              <td class="py-2.5 px-2 text-center border border-[#174375] font-mono-num text-[#ffeb3b]">${sumTotal.toLocaleString('en-IN')}</td>
+              <td class="py-2.5 px-2 text-center border border-[#174375] font-mono-num text-[#ffeb3b]">${overallAch}%</td>
+            </tr>`;
+        }
+      }
     }
 
     function openPortfolioManagersDrawer(portfolioName) {
@@ -15644,10 +15791,11 @@ const CANONICAL_CALLER_DIRECTORY = {
       const top3 = Array.isArray(window.__currentTotalTop3) ? window.__currentTotalTop3 : [];
       const portfolios = Array.isArray(window.__currentTotalPortfolios) ? window.__currentTotalPortfolios : [];
       const banks = Array.isArray(window.__currentTotalBanks) ? window.__currentTotalBanks : [];
+      const achievedCallers = Array.isArray(window.__currentTotalAchievedCallers) ? window.__currentTotalAchievedCallers : [];
       const exitedStaff = (typeof buildMisExcelRows === 'function' && Array.isArray(leaderboardOfficers))
         ? getRoleScopedOfficers().filter(o => !isManagerName(o.name) && isCallerExited(o))
         : [];
-      if (top3.length === 0 && portfolios.length === 0 && banks.length === 0 && exitedStaff.length === 0) { showToast('No data to export.', 'info'); return; }
+      if (top3.length === 0 && portfolios.length === 0 && banks.length === 0 && achievedCallers.length === 0 && exitedStaff.length === 0) { showToast('No data to export.', 'info'); return; }
       const drrDays = typeof getMisDrrDaysRemaining === 'function' ? getMisDrrDaysRemaining() : 1;
 
       const wb = XLSX.utils.book_new();
@@ -15670,6 +15818,30 @@ const CANONICAL_CALLER_DIRECTORY = {
         });
         bankRows.push(['', 'GRAND TOTAL', banks.reduce((s, b) => s + b.cases, 0), banks.reduce((s, b) => s + b.mtd, 0), banks.reduce((s, b) => s + b.today, 0), bTotal, bTotal > 0 ? '100%' : '0%']);
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bankRows), 'Bank Wise');
+      }
+      if (achievedCallers.length > 0) {
+        const achRows = [['Sr. No', 'Emp Code', 'Caller Name', 'Manager', 'Branch', 'Target 100%', 'MTD (Before Today)', 'Today', 'Total (Paid Data)', 'Achieved %']];
+        achievedCallers.forEach((o, i) => {
+          const br = typeof getBranchForManager === 'function' ? (getBranchForManager(o.manager) || o.branch || '-') : (o.branch || '-');
+          achRows.push([
+            i + 1,
+            o.emp_code || '-',
+            formatCallerDisplayName(o.name),
+            o.manager || '',
+            br,
+            Math.round(Number(o.target) || 0),
+            Math.round(Number(o.aoy) || 0),
+            Math.round(Number(o.today) || 0),
+            Math.round(Number(o.total) || 0),
+            `${Math.round(Number(o.achieved) || 0)}%`
+          ]);
+        });
+        const aTarget = achievedCallers.reduce((s, o) => s + Math.round(Number(o.target) || 0), 0);
+        const aMtd = achievedCallers.reduce((s, o) => s + Math.round(Number(o.aoy) || 0), 0);
+        const aToday = achievedCallers.reduce((s, o) => s + Math.round(Number(o.today) || 0), 0);
+        const aTotal = achievedCallers.reduce((s, o) => s + Math.round(Number(o.total) || 0), 0);
+        achRows.push(['', '', `GRAND TOTAL (${achievedCallers.length} CALLERS)`, '', '', aTarget, aMtd, aToday, aTotal, `${aTarget > 0 ? Math.round((aTotal / aTarget) * 100) : 0}%`]);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(achRows), 'Target Achieved Callers');
       }
       if (top3.length > 0) {
         const t3Rows = [['Rank', 'Emp Code', 'Caller', 'Joining Date', 'Status', 'Manager', 'Branch', 'Target 100%', 'AOY / MTD', 'Today', 'Total (1-31)', 'Balance', 'Achieved %']];
