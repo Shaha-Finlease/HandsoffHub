@@ -4315,7 +4315,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261201_143000";
+    const APP_BUILD_ID = "BUILD_20261201_160000";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://iidqsjjkhoxehzmzrjho.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpZHFzampraG94ZWh6bXpyamhvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NzkzNjIsImV4cCI6MjEwODE1NTM2Mn0.rZL7Ebnpjp89qcR6i3Pvzytwefb3__gidew226yyDj0';
@@ -8499,9 +8499,324 @@ const CANONICAL_CALLER_DIRECTORY = {
       } catch(e) {}
     }
 
+    let _paidRecordsTableState = null; // null = unchecked, true = normalized paid_records table, false = legacy bank_transactions JSON
+    const PAID_DELTA_CURSOR_PREFIX = 'shaha_paid_delta_cursor_v1_';
+    const PAID_RECORD_SELECT_COLS = 'id,cust_id,cust_name,portfolio,pay_date,pay_ym,amount,mode,narr,bank,officer,manager,manager_key,splits,updated_by,deleted,payload,updated_at';
+
+    function isGoogleSheetBackendActive() {
+      try {
+        return Boolean(localStorage.getItem('google_sheet_url') || DEFAULT_GOOGLE_SHEET_URL);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function extractPaidYearMonth(payDateStr) {
+      const p = payDateStr ? parseDateParts(payDateStr) : null;
+      return (p && p.y && p.m) ? `${p.y}-${String(p.m).padStart(2, '0')}` : null;
+    }
+
+    function normalizePaidRowMgrKey(rec) {
+      let mgr = String((rec && (rec.manager || rec.locked_manager)) || '').trim();
+      if (mgr.toUpperCase() === 'ANURADHA') mgr = 'SUBHASHREE';
+      return (typeof getManagerStorageKey === 'function') ? (getManagerStorageKey(mgr) || 'general') : (mgr.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'general');
+    }
+
+    function paidRecordToDbRow(rec) {
+      const r = rec || {};
+      let mgr = String(r.manager || r.locked_manager || '').trim();
+      if (mgr.toUpperCase() === 'ANURADHA') mgr = 'SUBHASHREE';
+      return {
+        id: String(r.id),
+        cust_id: r.cust_id !== undefined && r.cust_id !== null ? String(r.cust_id) : '',
+        cust_name: String(r.cust_name || '').toUpperCase(),
+        portfolio: String(r.portfolio || ''),
+        pay_date: String(r.pay_date || ''),
+        pay_ym: extractPaidYearMonth(r.pay_date),
+        amount: Number(r.amount) || 0,
+        mode: String(r.mode || ''),
+        narr: String(r.narr || ''),
+        bank: String(r.bank || ''),
+        officer: normalizeCreditTraingleName(String(r.officer || '')),
+        manager: mgr,
+        manager_key: normalizePaidRowMgrKey({ manager: mgr }),
+        splits: Array.isArray(r.splits) ? r.splits : null,
+        updated_by: r._updatedBy || null,
+        deleted: false,
+        payload: r
+      };
+    }
+
+    function dbRowToPaidRecord(row) {
+      const base = (row && row.payload && typeof row.payload === 'object') ? Object.assign({}, row.payload) : {};
+      base.id = base.id !== undefined ? base.id : row.id;
+      if (row.cust_id !== undefined && row.cust_id !== null) base.cust_id = row.cust_id;
+      if (row.cust_name !== undefined && row.cust_name !== null) base.cust_name = row.cust_name;
+      if (row.portfolio !== undefined && row.portfolio !== null) base.portfolio = row.portfolio;
+      if (row.pay_date !== undefined && row.pay_date !== null) base.pay_date = row.pay_date;
+      if (row.amount !== undefined && row.amount !== null) base.amount = Number(row.amount) || 0;
+      if (row.mode !== undefined && row.mode !== null) base.mode = row.mode;
+      if (row.narr !== undefined && row.narr !== null) base.narr = row.narr;
+      if (row.bank !== undefined && row.bank !== null) base.bank = row.bank;
+      if (row.officer !== undefined && row.officer !== null) base.officer = normalizeCreditTraingleName(row.officer);
+      if (row.manager !== undefined && row.manager !== null) base.manager = row.manager;
+      if (Array.isArray(row.splits)) base.splits = row.splits;
+      if (row.updated_by && !base._updatedBy) base._updatedBy = row.updated_by;
+      if (row.updated_at) base._serverUpdatedAt = row.updated_at;
+      if (base.officer) base.officer = normalizeCreditTraingleName(base.officer);
+      if (base.locked_officer) base.locked_officer = normalizeCreditTraingleName(base.locked_officer);
+      if (Array.isArray(base.splits)) {
+        base.splits.forEach(s => { if (s && s.officer) s.officer = normalizeCreditTraingleName(s.officer); });
+      }
+      return base;
+    }
+
+    async function isPaidRecordsTableReady() {
+      if (!supabaseClient || isGoogleSheetBackendActive()) return false;
+      if (_paidRecordsTableState !== null) return _paidRecordsTableState;
+      try {
+        const baseUrl = String(supabaseClient.supabaseUrl || localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL || '').replace(/\/+$/, '');
+        const apiKey = String(supabaseClient.supabaseKey || localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_KEY || '');
+        if (!baseUrl || !apiKey) return false;
+        const schemaRes = await fetch(`${baseUrl}/rest/v1/`, {
+          method: 'GET',
+          headers: { 'apikey': apiKey, 'Authorization': `Bearer ${apiKey}` }
+        });
+        if (!schemaRes.ok) {
+          if (schemaRes.status === 404) _paidRecordsTableState = false;
+          return false;
+        }
+        const schema = await schemaRes.json();
+        const defs = (schema && schema.definitions) || (schema && schema.components && schema.components.schemas) || {};
+        const hasTable = Boolean(defs && (defs.paid_records || Object.keys(defs).some(k => k.toLowerCase() === 'paid_records')));
+        if (!hasTable) {
+          _paidRecordsTableState = false;
+          return false;
+        }
+        const { data, error } = await supabaseClient
+          .from('paid_records')
+          .select('id')
+          .limit(1);
+        if (error) return false;
+        if (Array.isArray(data) && data.length > 0) {
+          _paidRecordsTableState = true;
+          return true;
+        }
+        // Empty paid_records table: only enable if legacy bank_transactions also has no active master JSON yet
+        const leg = await supabaseClient
+          .from('bank_transactions')
+          .select('id,narration')
+          .eq('ref_no', 'SYS_PAID_FILE_RECORDS')
+          .limit(1);
+        if (!leg.error && Array.isArray(leg.data) && leg.data.length > 0 && leg.data[0].narration && String(leg.data[0].narration).trim().length > 2) {
+          _paidRecordsTableState = false;
+          return false;
+        }
+        if (!leg.error) _paidRecordsTableState = true;
+        return Boolean(_paidRecordsTableState);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function fetchPaidRowsPaged(buildBaseQuery) {
+      const out = [];
+      const PAGE = 1000;
+      for (let from = 0; from < 50000; from += PAGE) {
+        let q = buildBaseQuery();
+        if (q && typeof q.range === 'function') q = q.range(from, from + PAGE - 1);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) break;
+        out.push(...data);
+        if (data.length < PAGE || !q || typeof q.range !== 'function') break;
+      }
+      return out;
+    }
+
+    function getPaidRecordManagerQueryKeys(myMgrKey, myDisplayMgr) {
+      const keys = new Set();
+      const addSlug = v => {
+        const s = String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        if (s && s !== 'general') keys.add(s);
+      };
+      addSlug(myMgrKey);
+      addSlug(myDisplayMgr);
+      const rk = myDisplayMgr ? resolveManagerUserKey(myDisplayMgr) : '';
+      addSlug(rk);
+      if (rk && typeof USER_CREDENTIALS !== 'undefined' && USER_CREDENTIALS[rk]) {
+        addSlug(USER_CREDENTIALS[rk].name);
+        addSlug(USER_CREDENTIALS[rk].username);
+      }
+      return Array.from(keys);
+    }
+
+    async function loadPaidRecordsFromNormalizedTable(isAdm, myDisplayMgr, myMgrKey, localKey) {
+      const scopeKey = isAdm ? 'admin' : (myMgrKey || 'general');
+      const cursorStorageKey = PAID_DELTA_CURSOR_PREFIX + scopeKey;
+      const savedCursor = localStorage.getItem(cursorStorageKey) || '';
+      const hasCachedRows = Array.isArray(paidFileRecords) && paidFileRecords.length > 0;
+      const isIncremental = Boolean(savedCursor && hasCachedRows);
+      const mgrQueryKeys = !isAdm ? getPaidRecordManagerQueryKeys(myMgrKey, myDisplayMgr) : [];
+
+      const rows = await fetchPaidRowsPaged(() => {
+        let q = supabaseClient
+          .from('paid_records')
+          .select(PAID_RECORD_SELECT_COLS);
+        if (!isAdm && mgrQueryKeys.length > 0) {
+          q = mgrQueryKeys.length === 1 ? q.eq('manager_key', mgrQueryKeys[0]) : q.in('manager_key', mgrQueryKeys);
+        }
+        if (isIncremental) {
+          q = q.gt('updated_at', savedCursor);
+        } else {
+          q = q.eq('deleted', false);
+        }
+        return q.order('updated_at', { ascending: true }).order('id', { ascending: true });
+      });
+
+      const byKey = new Map();
+      if (isIncremental) {
+        paidFileRecords.forEach((r, idx) => {
+          if (!r || deletedPaidRecordIds.has(String(r.id))) return;
+          if (!isAdm && r.manager && !isRecordOwnedByManager(r, myDisplayMgr)) return;
+          const k = getPaidRecUniqKey(r, idx);
+          if (k) byKey.set(k, r);
+        });
+      }
+
+      let maxUpdatedAt = savedCursor;
+      rows.forEach((row, idx) => {
+        if (!row) return;
+        if (row.updated_at && (!maxUpdatedAt || String(row.updated_at) > String(maxUpdatedAt))) {
+          maxUpdatedAt = String(row.updated_at);
+        }
+        const rid = String(row.id || '');
+        if (row.deleted) {
+          if (rid) {
+            deletedPaidRecordIds.add(rid);
+            for (const [k, existing] of byKey.entries()) {
+              if (existing && String(existing.id) === rid) byKey.delete(k);
+            }
+          }
+          return;
+        }
+        if (deletedPaidRecordIds.has(rid)) return;
+        const rec = dbRowToPaidRecord(row);
+        if (!isAdm && rec.manager && !isRecordOwnedByManager(rec, myDisplayMgr)) return;
+        const p = rec.pay_date ? parseDateParts(rec.pay_date) : null;
+        if (p && p.m === 10) return;
+        const k = getPaidRecUniqKey(rec, idx);
+        if (!k) return;
+        const prev = byKey.get(k);
+        if (!prev || getPaidRecTs(rec) >= getPaidRecTs(prev)) {
+          byKey.set(k, rec);
+        }
+      });
+
+      if (isIncremental) {
+        try {
+          if (rows.some(r => r && r.deleted)) {
+            localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
+          }
+        } catch (e) {}
+      }
+
+      paidFileRecords = Array.from(byKey.values());
+      if (typeof purgeStaleDuplicatePaidRecords === 'function') purgeStaleDuplicatePaidRecords();
+      if (typeof autoMigrateAnuradhaToSubhashree === 'function') autoMigrateAnuradhaToSubhashree();
+      localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
+      if (maxUpdatedAt) localStorage.setItem(cursorStorageKey, maxUpdatedAt);
+    }
+
+    async function upsertSinglePaidRecordToCloud(rec) {
+      if (!rec || !supabaseClient || !(await isPaidRecordsTableReady())) return false;
+      try {
+        const dbRow = paidRecordToDbRow(rec);
+        const { data, error } = await supabaseClient
+          .from('paid_records')
+          .upsert([dbRow], { onConflict: 'id' });
+        if (error) throw error;
+        const updatedIso = (Array.isArray(data) && data[0] && data[0].updated_at) ? String(data[0].updated_at) : '';
+        if (updatedIso) rec._serverUpdatedAt = updatedIso;
+        _companyViewFetchedAt = 0;
+        return true;
+      } catch (e) {
+        console.warn('[paid_records] single upsert fallback:', e);
+        return false;
+      }
+    }
+
+    async function softDeletePaidRecordInCloud(recId) {
+      if (!recId || !supabaseClient || !(await isPaidRecordsTableReady())) return false;
+      try {
+        const { error } = await supabaseClient
+          .from('paid_records')
+          .update({ deleted: true, updated_by: (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'User' })
+          .eq('id', String(recId));
+        if (error) throw error;
+        _companyViewFetchedAt = 0;
+        return true;
+      } catch (e) {
+        console.warn('[paid_records] soft delete fallback:', e);
+        return false;
+      }
+    }
+
+    async function savePaidRecordsBatchToNormalizedTable(recordsList, targetMgrKeys = null) {
+      if (!supabaseClient || !(await isPaidRecordsTableReady())) return false;
+      const scopedSet = (Array.isArray(targetMgrKeys) && targetMgrKeys.length > 0)
+        ? new Set(targetMgrKeys.map(k => String(k || '').toLowerCase()).filter(Boolean))
+        : null;
+      const rows = (recordsList || [])
+        .filter(r => r && r.id !== undefined && r.id !== null && !deletedPaidRecordIds.has(String(r.id)))
+        .filter(r => !scopedSet || scopedSet.has(normalizePaidRowMgrKey(r)))
+        .map(paidRecordToDbRow);
+      for (let i = 0; i < rows.length; i += 200) {
+        const chunk = rows.slice(i, i + 200);
+        const { error } = await supabaseClient
+          .from('paid_records')
+          .upsert(chunk, { onConflict: 'id' });
+        if (error) throw error;
+      }
+      if (deletedPaidRecordIds.size > 0) {
+        const delIds = Array.from(deletedPaidRecordIds);
+        for (let i = 0; i < delIds.length; i += 200) {
+          await supabaseClient
+            .from('paid_records')
+            .update({ deleted: true })
+            .in('id', delIds.slice(i, i + 200));
+        }
+      }
+      _companyViewFetchedAt = 0;
+      return true;
+    }
+
     async function loadPaidFileFromCloud() {
       const { isAdm, myMgrName, cloudRef, localKey } = getPaidFileStorageKeys();
       let loaded = false;
+
+      if (supabaseClient && await isPaidRecordsTableReady()) {
+        const myDisplayMgr = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || myMgrName;
+        try {
+          if (!paidFileRecords || paidFileRecords.length === 0) {
+            const localRaw = localStorage.getItem(localKey);
+            if (localRaw) {
+              const parsed = JSON.parse(localRaw);
+              if (Array.isArray(parsed)) {
+                paidFileRecords = parsed.filter(r => r && !deletedPaidRecordIds.has(String(r.id)) && (isAdm || !r.manager || isRecordOwnedByManager(r, myDisplayMgr)));
+              }
+            }
+          }
+          await loadPaidRecordsFromNormalizedTable(isAdm, myDisplayMgr, isAdm ? 'admin' : myMgrName, localKey);
+          if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
+          if (currentTab === 'paid-file') renderPaidFileTable();
+          populateOfficerDropdowns();
+          syncLiveCollectionFromPaidFile(false);
+          return;
+        } catch (e) {
+          console.warn('[paid_records] falling back to legacy bank_transactions:', e);
+        }
+      }
 
       if (typeof syncPinnedPaidCasesWithCloud === 'function') {
         try { await syncPinnedPaidCasesWithCloud(); } catch(e) {}
@@ -8784,18 +9099,25 @@ const CANONICAL_CALLER_DIRECTORY = {
         paidFileRecords = Array.from(ownMap.values());
         localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
 
-        if (supabaseClient) {
+        if (supabaseClient && await isPaidRecordsTableReady()) {
+          try {
+            await savePaidRecordsBatchToNormalizedTable(paidFileRecords, [myMgrName]);
+            if (notify) showToast('PAID DATA saved to Cloud server!', 'success');
+          } catch (e) {
+            if (notify) showToast('Saved locally', 'info');
+          }
+        } else if (supabaseClient) {
           try {
             const [partQuery, masterQuery] = await Promise.all([
               supabaseClient
                 .from('bank_transactions')
-                .select('id, narration')
+                .select('id, ref_no, narration, updated_at')
                 .eq('ref_no', cloudRef)
                 .order('updated_at', { ascending: false })
                 .order('id', { ascending: false }),
               supabaseClient
                 .from('bank_transactions')
-                .select('id, narration')
+                .select('id, ref_no, narration, updated_at')
                 .eq('ref_no', 'SYS_PAID_FILE_RECORDS')
                 .order('updated_at', { ascending: false })
                 .order('id', { ascending: false })
@@ -8823,21 +9145,31 @@ const CANONICAL_CALLER_DIRECTORY = {
             localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
 
             const nowIso = new Date().toISOString();
-            const partPromise = (partQuery.data && partQuery.data.length > 0)
-              ? supabaseClient
-                  .from('bank_transactions')
-                  .update({ narration: JSON.stringify(paidFileRecords), amount: paidFileRecords.length, updated_at: nowIso })
-                  .eq('id', partQuery.data[0].id)
-              : supabaseClient
+            const nextPartJson = JSON.stringify(paidFileRecords);
+            const mgrWriteTasks = [];
+            if (partQuery.data && partQuery.data.length > 0) {
+              if (partQuery.data[0].narration !== nextPartJson) {
+                mgrWriteTasks.push(
+                  supabaseClient
+                    .from('bank_transactions')
+                    .update({ narration: nextPartJson, amount: paidFileRecords.length, updated_at: nowIso })
+                    .eq('id', partQuery.data[0].id)
+                );
+              }
+            } else {
+              mgrWriteTasks.push(
+                supabaseClient
                   .from('bank_transactions')
                   .insert([{
                     bank_name: 'SYSTEM',
                     ref_no: cloudRef,
                     tx_date: '01-01-2026',
                     amount: paidFileRecords.length,
-                    narration: JSON.stringify(paidFileRecords),
+                    narration: nextPartJson,
                     status: 'SYSTEM'
-                  }]);
+                  }])
+              );
+            }
 
             let masterPaidList = [];
             if (masterQuery.data && masterQuery.data.length > 0 && masterQuery.data[0].narration) {
@@ -8868,24 +9200,33 @@ const CANONICAL_CALLER_DIRECTORY = {
               if (!prev || getPaidRecTs(r) >= getPaidRecTs(prev)) finalMasterMap.set(k, r);
             });
             const finalMasterList = Array.from(finalMasterMap.values());
+            const nextMasterJson = JSON.stringify(finalMasterList);
 
-            const masterPromise = (masterQuery.data && masterQuery.data.length > 0)
-              ? supabaseClient
-                  .from('bank_transactions')
-                  .update({ narration: JSON.stringify(finalMasterList), amount: finalMasterList.length, updated_at: nowIso })
-                  .eq('id', masterQuery.data[0].id)
-              : supabaseClient
+            if (masterQuery.data && masterQuery.data.length > 0) {
+              if (masterQuery.data[0].narration !== nextMasterJson) {
+                mgrWriteTasks.push(
+                  supabaseClient
+                    .from('bank_transactions')
+                    .update({ narration: nextMasterJson, amount: finalMasterList.length, updated_at: nowIso })
+                    .eq('id', masterQuery.data[0].id)
+                );
+              }
+            } else {
+              mgrWriteTasks.push(
+                supabaseClient
                   .from('bank_transactions')
                   .insert([{
                     bank_name: 'SYSTEM',
                     ref_no: 'SYS_PAID_FILE_RECORDS',
                     tx_date: '01-01-2026',
                     amount: finalMasterList.length,
-                    narration: JSON.stringify(finalMasterList),
+                    narration: nextMasterJson,
                     status: 'SYSTEM'
-                  }]);
+                  }])
+              );
+            }
 
-            await Promise.all([partPromise, masterPromise]);
+            if (mgrWriteTasks.length > 0) await Promise.all(mgrWriteTasks);
             if (notify) showToast('PAID DATA saved to Cloud server!', 'success');
           } catch (e) {
             if (notify) showToast('Saved locally', 'info');
@@ -8893,6 +9234,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         } else {
           if (notify) showToast('Saved locally', 'info');
         }
+        _companyViewFetchedAt = 0;
         syncLiveCollectionFromPaidFile(false);
         if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
         if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
@@ -8900,7 +9242,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         if (typeof updateTopKpis === 'function') updateTopKpis();
         notifyOtherSystemsLocal(cloudRef);
       } else {
-        // SUPER ADMIN / BACKEND: Single-fetch + timestamp-safe parallel partition sync
+        // SUPER ADMIN / BACKEND: Normalized row batch sync or legacy single-fetch + no-op skip partition sync
         const dedupAdminMap = new Map();
         (paidFileRecords || []).forEach((r, idx) => {
           if (!r || deletedPaidRecordIds.has(String(r.id))) return;
@@ -8911,7 +9253,14 @@ const CANONICAL_CALLER_DIRECTORY = {
         paidFileRecords = Array.from(dedupAdminMap.values());
         localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
 
-        if (supabaseClient) {
+        if (supabaseClient && await isPaidRecordsTableReady()) {
+          try {
+            await savePaidRecordsBatchToNormalizedTable(paidFileRecords, targetMgrKeys);
+            if (notify) showToast('All PAID DATA rows synchronized!', 'success');
+          } catch (e) {
+            if (notify) showToast('Saved locally', 'info');
+          }
+        } else if (supabaseClient) {
           try {
             const [admQuery, allPartQuery] = await Promise.all([
               supabaseClient
@@ -9084,6 +9433,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         }
       }
+      _companyViewFetchedAt = 0;
       syncLiveCollectionFromPaidFile(false);
       if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
       if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
@@ -15384,15 +15734,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!isManagerOnlyView() && typeof computeManagerTotalsFromPaidRecords === 'function') {
         authoritativeTodayMgrTotals = computeManagerTotalsFromPaidRecords(getRoleScopedPaidRecords(), todayStr, getAllCompanyOfficersReadOnly());
       } else if (isManagerOnlyView()) {
-        authoritativeTodayMgrTotals = (companyView && companyView.managerTotals && companyView.managerTotalsDate === todayStr)
-          ? companyView.managerTotals
-          : null;
-        if (!authoritativeTodayMgrTotals) {
-          try {
-            const cachedMgr = JSON.parse(localStorage.getItem('shaha_company_view_manager_totals_cache') || 'null');
-            if (cachedMgr && cachedMgr.date === todayStr && cachedMgr.totals) authoritativeTodayMgrTotals = cachedMgr.totals;
-          } catch(e) {}
-        }
+        authoritativeTodayMgrTotals = (typeof getCompanyViewManagerTotals === 'function') ? getCompanyViewManagerTotals(todayStr) : null;
       }
       const managersList = [];
       const seenMgrs = new Set();
@@ -17703,31 +18045,9 @@ const CANONICAL_CALLER_DIRECTORY = {
       // Accumulate Today and MTD Collections across ALL branches
       if (!isManagerOnlyView()) {
         const scopedRecs = getRoleScopedPaidRecords();
-        scopedRecs.forEach(r => {
-          if (!r || isRecordTombstoned(r)) return;
-          let b = getBranchForManager(r.manager || r.officer);
-          if (!b || nonBranchNames.has(b)) b = 'JOGESHWARI';
-          b = b.toUpperCase().trim();
-          if (!branchData[b]) {
-            branchData[b] = { branch: b, target: 0, aoy: 0, today: 0, total: 0, balance: 0, count: 0 };
-          }
-          const amt = Number(r.amount) || 0;
-          if (isSameDate(r.pay_date, todayDateStr)) {
-            branchData[b].today += amt;
-          } else if (isMtdDateBeforeToday(r.pay_date, todayDateStr)) {
-            branchData[b].aoy += amt;
-          }
-        });
+        scopedRecs.forEach(r => accumulatePaidRecordByBranch(branchData, r, todayDateStr, nonBranchNames));
       } else {
-        let brTotals = (companyView && companyView.branchTotals && companyView.branchTotalsDate === todayDateStr)
-          ? companyView.branchTotals
-          : null;
-        if (!brTotals) {
-          try {
-            const cachedBr = JSON.parse(localStorage.getItem('shaha_company_view_branch_totals_cache') || 'null');
-            if (cachedBr && cachedBr.date === todayDateStr && cachedBr.totals) brTotals = cachedBr.totals;
-          } catch(e) {}
-        }
+        const brTotals = (typeof getCompanyViewBranchTotals === 'function') ? getCompanyViewBranchTotals(todayDateStr) : null;
         if (brTotals && Object.keys(brTotals).length > 0) {
           for (const bKey in brTotals) {
             const b = String(bKey || 'JOGESHWARI').toUpperCase().trim();
@@ -17896,15 +18216,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!isManagerOnlyView() && typeof computeManagerTotalsFromPaidRecords === 'function') {
         mgrTotals = computeManagerTotalsFromPaidRecords(getRoleScopedPaidRecords(), todayDateStr, getAllCompanyOfficersReadOnly());
       } else if (isManagerOnlyView()) {
-        mgrTotals = (companyView && companyView.managerTotals && companyView.managerTotalsDate === todayDateStr)
-          ? companyView.managerTotals
-          : null;
-        if (!mgrTotals) {
-          try {
-            const cachedMgr = JSON.parse(localStorage.getItem('shaha_company_view_manager_totals_cache') || 'null');
-            if (cachedMgr && cachedMgr.date === todayDateStr && cachedMgr.totals) mgrTotals = cachedMgr.totals;
-          } catch(e) {}
-        }
+        mgrTotals = (typeof getCompanyViewManagerTotals === 'function') ? getCompanyViewManagerTotals(todayDateStr) : null;
       }
       if (mgrTotals && Object.keys(mgrTotals).length > 0) {
         const myMgrKey = isManagerOnlyView() ? resolveManagerUserKey(getCurrentManagerIdentifier()) : '';
@@ -18839,7 +19151,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       localStorage.removeItem('shaha_portal_session_v4');
       // Remove cached paid records and MIS lists, so the next user of this PC cannot read them.
       try {
-        Object.keys(localStorage).filter(k => k.startsWith('shaha_paid_file_records') || k.startsWith('shaha_leaderboard_mis')).forEach(k => localStorage.removeItem(k));
+        Object.keys(localStorage).filter(k => k.startsWith('shaha_paid_file_records') || k.startsWith('shaha_leaderboard_mis') || k.startsWith('shaha_paid_delta_cursor_v1_')).forEach(k => localStorage.removeItem(k));
       } catch (e) {}
       currentUser = null;
       currentRole = 'MANAGER';
@@ -18847,6 +19159,8 @@ const CANONICAL_CALLER_DIRECTORY = {
       leaderboardOfficers = [];
       paidFileRecords = [];
       companyView = null;
+      _companyViewFetchedAt = 0;
+      _companyViewFetchedMgr = '';
       const u = document.getElementById('login-username-input');
       const p = document.getElementById('login-password-input');
       if (u) u.value = '';
@@ -19283,9 +19597,10 @@ const CANONICAL_CALLER_DIRECTORY = {
         showToast(`Added ₹${amount.toLocaleString('en-IN')} payment for ${custName}!`, 'success');
       }
 
+      const officerCountBefore = Array.isArray(leaderboardOfficers) ? leaderboardOfficers.length : 0;
       if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
       renderPaidFileTable();
-      syncLiveCollectionFromPaidFile(true);
+      syncLiveCollectionFromPaidFile(false);
 
       // Instantly persist in manager local storage partition
       try {
@@ -19308,15 +19623,29 @@ const CANONICAL_CALLER_DIRECTORY = {
         saveBtn.innerText = 'Saving to Database...';
       }
       try {
-        const newRecMgrKey = (savedRecForPin && typeof getManagerStorageKey === 'function')
-          ? getManagerStorageKey(savedRecForPin.manager)
-          : '';
-        const targetMgrKeys = [oldRecMgrKey, newRecMgrKey].filter(Boolean);
-        await Promise.all([
-          (savedRecForPin && typeof pinNewPaidCase === 'function') ? pinNewPaidCase(savedRecForPin) : Promise.resolve(),
-          savePaidFileToCloud(true, targetMgrKeys.length > 0 ? targetMgrKeys : null)
-        ]);
-        await saveLeaderboardToCloud();
+        let savedViaRowTable = false;
+        if (savedRecForPin && typeof upsertSinglePaidRecordToCloud === 'function' && await isPaidRecordsTableReady()) {
+          savedViaRowTable = await upsertSinglePaidRecordToCloud(savedRecForPin);
+        }
+        if (savedViaRowTable) {
+          _companyViewFetchedAt = 0;
+          if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+          if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
+          if (typeof updateTopKpis === 'function') updateTopKpis();
+          if (typeof notifyOtherSystemsLocal === 'function') notifyOtherSystemsLocal('paid_records');
+        } else {
+          const newRecMgrKey = (savedRecForPin && typeof getManagerStorageKey === 'function')
+            ? getManagerStorageKey(savedRecForPin.manager)
+            : '';
+          const targetMgrKeys = [oldRecMgrKey, newRecMgrKey].filter(Boolean);
+          await Promise.all([
+            (savedRecForPin && typeof pinNewPaidCase === 'function') ? pinNewPaidCase(savedRecForPin) : Promise.resolve(),
+            savePaidFileToCloud(true, targetMgrKeys.length > 0 ? targetMgrKeys : null)
+          ]);
+        }
+        if ((Array.isArray(leaderboardOfficers) ? leaderboardOfficers.length : 0) !== officerCountBefore) {
+          await saveLeaderboardToCloud();
+        }
       } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
@@ -19344,7 +19673,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       paidFileRecords = paidFileRecords.filter(r => String(r.id) !== String(editIdStr));
       closePaidCaseModal(); if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
       renderPaidFileTable();
-      syncLiveCollectionFromPaidFile(true);
+      syncLiveCollectionFromPaidFile(false);
 
       // Instantly purge from ALL localStorage keys starting with shaha_paid_file_records
       try {
@@ -19362,20 +19691,17 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       } catch(e) {}
 
-      await savePaidFileToCloud();
-
-      // Instantly remove from master SYS_PAID_FILE_RECORDS in Supabase
-      if (supabaseClient) {
-        try {
-          const { data: mData } = await supabaseClient.from('bank_transactions').select('id, narration').eq('ref_no', 'SYS_PAID_FILE_RECORDS').limit(1);
-          if (mData && mData.length > 0 && mData[0].narration) {
-            let mList = JSON.parse(mData[0].narration);
-            if (Array.isArray(mList)) {
-              mList = mList.filter(r => String(r.id) !== String(editIdStr) && !deletedPaidRecordIds.has(String(r.id)));
-              await supabaseClient.from('bank_transactions').update({ narration: JSON.stringify(mList), updated_at: new Date().toISOString() }).eq('id', mData[0].id);
-            }
-          }
-        } catch(e) {}
+      let deletedViaRowTable = false;
+      if (typeof softDeletePaidRecordInCloud === 'function' && await isPaidRecordsTableReady()) {
+        deletedViaRowTable = await softDeletePaidRecordInCloud(editIdStr);
+      }
+      if (deletedViaRowTable) {
+        _companyViewFetchedAt = 0;
+        if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+        if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
+        if (typeof updateTopKpis === 'function') updateTopKpis();
+      } else {
+        await savePaidFileToCloud();
       }
 
       showToast(`Payment of ₹${item.amount} for ${item.cust_name} deleted and synced with Admin!`, 'info');
@@ -20024,10 +20350,10 @@ const CANONICAL_CALLER_DIRECTORY = {
       return out;
     }
 
-    // High-performance Caller Collection Calculator (pre-parsed dates, zero closures in loop)
+    // High-performance Caller Collection Calculator (100% pure Paid Data + approved adjustments)
     function computeCallerCollection(off, records, todayDateStr) {
-      let todaySum = Number(off.baseline_today || 0);
-      let mtdSum = Number(off.baseline_aoy || 0);
+      let todaySum = 0;
+      let mtdSum = 0;
       const todayP = parseDateParts(todayDateStr);
       if (!todayP) return { today: todaySum, aoy: mtdSum };
 
@@ -20090,6 +20416,120 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
 
       return { today: todaySum, aoy: mtdSum };
+    }
+
+    function accumulatePaidRecordByBranch(branchData, r, todayDateStr, nonBranchNames, opts = null) {
+      if (!r || isRecordTombstoned(r)) return;
+      const isToday = isSameDate(r.pay_date, todayDateStr);
+      const isMtd = !isToday && isMtdDateBeforeToday(r.pay_date, todayDateStr);
+      if (!isToday && !isMtd) return;
+      const excludeMgrKey = opts && opts.excludeMgrKey ? String(opts.excludeMgrKey).toLowerCase() : '';
+      const nonBr = nonBranchNames || new Set(['ALL', 'ALL BRANCHES', 'HQ', 'HEAD OFFICE', 'OPS', 'SYSTEM']);
+
+      const creditBranch = (rawMgrOrOff, amt) => {
+        if (!amt) return;
+        let b = getBranchForManager(rawMgrOrOff);
+        if (!b || nonBr.has(b)) b = 'JOGESHWARI';
+        b = b.toUpperCase().trim();
+        if (!branchData[b]) {
+          branchData[b] = opts && opts.totalsOnly
+            ? { aoy: 0, today: 0 }
+            : { branch: b, target: 0, aoy: 0, today: 0, total: 0, balance: 0, count: 0 };
+        }
+        if (isToday) branchData[b].today += amt;
+        else branchData[b].aoy += amt;
+      };
+
+      if (Array.isArray(r.splits) && r.splits.length > 0) {
+        r.splits.forEach(sp => {
+          if (!sp) return;
+          const spAmt = Number(sp.amount) || 0;
+          if (!spAmt) return;
+          const spMgr = sp.manager || (sp.officer && typeof getCallerCanonicalManager === 'function' ? getCallerCanonicalManager(sp.officer, '') : '') || r.manager;
+          if (excludeMgrKey && (resolveManagerUserKey(spMgr) || getManagerStorageKey(spMgr)) === excludeMgrKey) return;
+          creditBranch(spMgr || sp.officer || r.officer, spAmt);
+        });
+        return;
+      }
+
+      if (excludeMgrKey && (resolveManagerUserKey(r.manager || '') || getManagerStorageKey(r.manager || '')) === excludeMgrKey) return;
+      creditBranch(r.manager || r.officer, Number(r.amount) || 0);
+    }
+
+    function getCompanyViewBranchTotals(todayDateStr) {
+      const nonBr = new Set(['ALL', 'ALL BRANCHES', 'HQ', 'HEAD OFFICE', 'OPS', 'SYSTEM']);
+      const pEnd = parseDateParts(todayDateStr);
+      if (companyView && companyView.otherBranchByYm && pEnd && pEnd.y && pEnd.m) {
+        const ym = `${pEnd.y}-${String(pEnd.m).padStart(2, '0')}`;
+        const out = {};
+        const byBranch = companyView.otherBranchByYm[ym] || {};
+        for (const b in byBranch) {
+          const days = byBranch[b] || {};
+          for (const dStr in days) {
+            const d = Number(dStr);
+            const amt = Number(days[dStr]) || 0;
+            if (!amt) continue;
+            if (d === pEnd.d) {
+              if (!out[b]) out[b] = { aoy: 0, today: 0 };
+              out[b].today += amt;
+            } else if (d >= 1 && d < pEnd.d) {
+              if (!out[b]) out[b] = { aoy: 0, today: 0 };
+              out[b].aoy += amt;
+            }
+          }
+        }
+        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
+        ownRecs.forEach(r => accumulatePaidRecordByBranch(out, r, todayDateStr, nonBr, { totalsOnly: true }));
+        return out;
+      }
+      if (companyView && companyView.branchTotals && companyView.branchTotalsDate === todayDateStr) {
+        return companyView.branchTotals;
+      }
+      try {
+        const cachedBr = JSON.parse(localStorage.getItem('shaha_company_view_branch_totals_cache') || 'null');
+        if (cachedBr && cachedBr.date === todayDateStr && cachedBr.totals) return cachedBr.totals;
+      } catch (e) {}
+      return null;
+    }
+
+    function getCompanyViewManagerTotals(todayDateStr) {
+      const pEnd = parseDateParts(todayDateStr);
+      if (companyView && companyView.otherMgrByYm && pEnd && pEnd.y && pEnd.m) {
+        const ym = `${pEnd.y}-${String(pEnd.m).padStart(2, '0')}`;
+        const out = {};
+        const byMgr = companyView.otherMgrByYm[ym] || {};
+        for (const mk in byMgr) {
+          const days = byMgr[mk] || {};
+          for (const dStr in days) {
+            const d = Number(dStr);
+            const amt = Number(days[dStr]) || 0;
+            if (!amt) continue;
+            if (d === pEnd.d) {
+              if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
+              out[mk].today += amt;
+            } else if (d >= 1 && d < pEnd.d) {
+              if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
+              out[mk].aoy += amt;
+            }
+          }
+        }
+        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
+        const ownTotals = computeManagerTotalsFromPaidRecords(ownRecs, todayDateStr, []);
+        for (const mk in ownTotals) {
+          if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
+          out[mk].aoy += Number(ownTotals[mk].aoy) || 0;
+          out[mk].today += Number(ownTotals[mk].today) || 0;
+        }
+        return out;
+      }
+      if (companyView && companyView.managerTotals && companyView.managerTotalsDate === todayDateStr) {
+        return companyView.managerTotals;
+      }
+      try {
+        const cachedMgr = JSON.parse(localStorage.getItem('shaha_company_view_manager_totals_cache') || 'null');
+        if (cachedMgr && cachedMgr.date === todayDateStr && cachedMgr.totals) return cachedMgr.totals;
+      } catch (e) {}
+      return null;
     }
 
     // Collection dashboard for a manager: company-wide summary numbers (read only; callers of other teams never enter MIS or drawers).
@@ -20205,7 +20645,38 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         } catch(e) {}
 
-        if (supabaseClient) {
+        if (supabaseClient && await isPaidRecordsTableReady()) {
+          const [lb, pinsRes, paidAggRows] = await Promise.all([
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_LEADERBOARD_MIS%').order('updated_at', { ascending: true, nullsFirst: true }).order('id', { ascending: true }),
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
+            fetchPaidRowsPaged(() => supabaseClient.from('paid_records').select('id,manager,officer,pay_date,pay_ym,amount,splits,deleted,updated_at').eq('deleted', false).order('id', { ascending: true }))
+          ]);
+          if (!lb.error) {
+            _companyViewFetchedAt = Date.now();
+            _companyViewFetchedMgr = myMgrIdent;
+            const masterRow = (lb.data || []).find(r => r.ref_no === 'SYS_LEADERBOARD_MIS');
+            if (masterRow) {
+              parse(masterRow).forEach(o => { if (o) o._fromMaster = true; mergeOther(o); });
+            }
+            (lb.data || []).filter(r => r.ref_no !== 'SYS_LEADERBOARD_MIS').forEach(row => {
+              let rowMgr = '';
+              const mMatch = (row.ref_no || '').match(/^SYS_LEADERBOARD_MIS_(.+)$/i);
+              if (mMatch) {
+                const mk = mMatch[1].toLowerCase();
+                const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
+                if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
+              }
+              parse(row).forEach(o => {
+                if (o && !o.manager && rowMgr) o.manager = rowMgr;
+                mergeOther(o);
+              });
+            });
+            if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
+              parse(pinsRes.data[0]).forEach(p => mergeOther(p));
+            }
+            (paidAggRows || []).forEach(r => addRec(r));
+          }
+        } else if (supabaseClient) {
           const [lb, pf, pinsRes] = await Promise.all([
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_LEADERBOARD_MIS%').order('updated_at', { ascending: true, nullsFirst: true }).order('id', { ascending: true }),
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PAID_RECORDS_GENERAL'),
@@ -20288,8 +20759,6 @@ const CANONICAL_CALLER_DIRECTORY = {
                 const hit = mParsed.find(m => m && isOfficerMatch(m, cleanName) && isOfficerUnderManager(m, canonicalMgr));
                 if (hit && Number(hit.target) > 0) {
                   inheritedTarget = Number(hit.target);
-                  inheritedAoy = Number(hit.baseline_aoy) || 0;
-                  inheritedToday = Number(hit.baseline_today) || 0;
                 }
               }
             }
@@ -20338,26 +20807,61 @@ const CANONICAL_CALLER_DIRECTORY = {
           o.achieved = (Number(o.target) || 0) > 0 ? Math.round((o.total / Number(o.target)) * 100) : 0;
         });
 
-        // Compute read-only aggregate branch & manager totals (zero private customer data exposed)
+        // Compute read-only aggregate branch & manager totals across all months (zero private customer data exposed)
         const nonBr = new Set(['ALL', 'ALL BRANCHES', 'HQ', 'HEAD OFFICE', 'OPS', 'SYSTEM']);
-        const branchTotals = {};
-        records.forEach(r => {
-          if (!r || isRecordTombstoned(r)) return;
-          let b = getBranchForManager(r.manager || r.officer);
+        const myMgrKeyNorm = resolveManagerUserKey(myMgrIdent) || getManagerStorageKey(myMgrIdent);
+        const otherBranchByYm = {};
+        const otherMgrByYm = {};
+        const addBucket = (ymMap, ym, key, day, amt) => {
+          if (!ym || !key || !amt || !day) return;
+          if (!ymMap[ym]) ymMap[ym] = {};
+          if (!ymMap[ym][key]) ymMap[ym][key] = {};
+          ymMap[ym][key][day] = (Number(ymMap[ym][key][day]) || 0) + amt;
+        };
+        const recordOtherBranchAndMgr = (rawMgr, rawOff, amt, pDate) => {
+          if (!amt || !pDate) return;
+          let mIdent = String(rawMgr || '').trim();
+          if ((!mIdent || NON_MANAGER_TARGET_NAMES.has(mIdent.toUpperCase())) && rawOff && typeof getCallerCanonicalManager === 'function') {
+            mIdent = getCallerCanonicalManager(rawOff, '') || '';
+          }
+          const mk = resolveManagerUserKey(mIdent) || getManagerStorageKey(mIdent);
+          if (!mk || isUserDeleted(mk) || isUserDeleted(mIdent)) return;
+          if (myMgrKeyNorm && mk === myMgrKeyNorm) return;
+          const ym = `${pDate.y}-${String(pDate.m).padStart(2, '0')}`;
+          let b = getBranchForManager(mIdent || rawOff);
           if (!b || nonBr.has(b)) b = 'JOGESHWARI';
           b = b.toUpperCase().trim();
-          if (!branchTotals[b]) branchTotals[b] = { aoy: 0, today: 0 };
-          const amt = Number(r.amount) || 0;
-          if (isSameDate(r.pay_date, todayStr)) {
-            branchTotals[b].today += amt;
-          } else if (isMtdDateBeforeToday(r.pay_date, todayStr)) {
-            branchTotals[b].aoy += amt;
+          addBucket(otherBranchByYm, ym, b, pDate.d, amt);
+          addBucket(otherMgrByYm, ym, mk, pDate.d, amt);
+        };
+        records.forEach(r => {
+          if (!r || isRecordTombstoned(r)) return;
+          const pDate = parseDateParts(r.pay_date);
+          if (!pDate || !pDate.y || !pDate.m || !pDate.d) return;
+          if (Array.isArray(r.splits) && r.splits.length > 0) {
+            r.splits.forEach(sp => {
+              if (!sp) return;
+              recordOtherBranchAndMgr(sp.manager || r.manager, sp.officer || r.officer, Number(sp.amount) || 0, pDate);
+            });
+          } else {
+            recordOtherBranchAndMgr(r.manager, r.officer, Number(r.amount) || 0, pDate);
           }
         });
-        const managerTotals = computeManagerTotalsFromPaidRecords(records, todayStr, officers);
+        (collectionRequests || []).forEach(q => {
+          if (!q || q.status !== 'APPROVED' || q.type === 'INACTIVE' || q.type === 'ACTIVE') return;
+          const pDate = parseDateParts(q.date);
+          if (!pDate) return;
+          recordOtherBranchAndMgr(q.manager, q.caller_name || q.caller, Number(q.amount) || 0, pDate);
+        });
+
+        const branchTotals = {};
+        records.forEach(r => accumulatePaidRecordByBranch(branchTotals, r, todayStr, nonBr, { totalsOnly: true }));
+        const managerTotals = computeManagerTotalsFromPaidRecords(records, todayStr, []);
 
         companyView = {
           others: officers.slice(ownCount),
+          otherBranchByYm: otherBranchByYm,
+          otherMgrByYm: otherMgrByYm,
           branchTotals: branchTotals,
           branchTotalsDate: todayStr,
           managerTotals: managerTotals,
@@ -20405,18 +20909,6 @@ const CANONICAL_CALLER_DIRECTORY = {
       (collectionRequests || []).forEach(q => {
         if (!q || q.status !== 'APPROVED' || q.type === 'INACTIVE' || q.type === 'ACTIVE') return;
         addAmt(q.manager, q.caller_name || q.caller, Number(q.amount) || 0, q.date);
-      });
-
-      (officersList || []).forEach(o => {
-        if (!o || isOfficerTombstoned(o) || isUserDeleted(o.manager)) return;
-        const bAoy = Number(o.baseline_aoy) || 0;
-        const bToday = Number(o.baseline_today) || 0;
-        if (!bAoy && !bToday) return;
-        const mk = resolveManagerUserKey(o.manager) || getManagerStorageKey(o.manager);
-        if (!mk) return;
-        if (!totals[mk]) totals[mk] = { aoy: 0, today: 0 };
-        totals[mk].aoy += bAoy;
-        totals[mk].today += bToday;
       });
 
       return totals;
@@ -23675,6 +24167,13 @@ var misExpandedManagers = new Set();
               .from('bank_transactions')
               .update({ ref_no: `SYS_PAID_RECORDS_${newCleanKey}`, updated_at: new Date().toISOString() })
               .eq('ref_no', `SYS_PAID_RECORDS_${oldCleanKey}`);
+
+            if (await isPaidRecordsTableReady()) {
+              await supabaseClient
+                .from('paid_records')
+                .update({ manager: cleanNewName, manager_key: newCleanKey })
+                .eq('manager_key', oldCleanKey);
+            }
           } catch(e) {
             console.warn('Supabase partition migration notice:', e);
           }
@@ -23794,6 +24293,16 @@ var misExpandedManagers = new Set();
             .from('bank_transactions')
             .delete()
             .in('ref_no', refsToDelete);
+
+          if (await isPaidRecordsTableReady()) {
+            const mkList = Array.from(new Set(partitionKeys.map(pk => pk.toLowerCase().replace(/[^a-z0-9]/g, '_')).filter(Boolean)));
+            if (mkList.length > 0) {
+              await supabaseClient
+                .from('paid_records')
+                .update({ deleted: true })
+                .in('manager_key', mkList);
+            }
+          }
         } catch (e) {
           console.warn('Cloud partition deletion notice:', e);
         }
@@ -24002,31 +24511,9 @@ var misExpandedManagers = new Set();
       // Managers use read-only aggregate branch totals (companyView.branchTotals) or read-only company officer totals (preserving privacy!)
       if (!isManagerOnlyView()) {
         const scopedRecs = getRoleScopedPaidRecords();
-        scopedRecs.forEach(r => {
-          if (!r || isRecordTombstoned(r)) return;
-          let b = getBranchForManager(r.manager || r.officer);
-          if (!b || nonBranchNames.has(b)) b = 'JOGESHWARI';
-          b = b.toUpperCase().trim();
-          if (!branchData[b]) {
-            branchData[b] = { branch: b, target: 0, aoy: 0, today: 0, total: 0, balance: 0, count: 0 };
-          }
-          const amt = Number(r.amount) || 0;
-          if (isSameDate(r.pay_date, todayDateStr)) {
-            branchData[b].today += amt;
-          } else if (isMtdDateBeforeToday(r.pay_date, todayDateStr)) {
-            branchData[b].aoy += amt;
-          }
-        });
+        scopedRecs.forEach(r => accumulatePaidRecordByBranch(branchData, r, todayDateStr, nonBranchNames));
       } else {
-        let brTotals = (companyView && companyView.branchTotals && companyView.branchTotalsDate === todayDateStr)
-          ? companyView.branchTotals
-          : null;
-        if (!brTotals) {
-          try {
-            const cachedBr = JSON.parse(localStorage.getItem('shaha_company_view_branch_totals_cache') || 'null');
-            if (cachedBr && cachedBr.date === todayDateStr && cachedBr.totals) brTotals = cachedBr.totals;
-          } catch(e) {}
-        }
+        const brTotals = (typeof getCompanyViewBranchTotals === 'function') ? getCompanyViewBranchTotals(todayDateStr) : null;
         if (brTotals && Object.keys(brTotals).length > 0) {
           for (const bKey in brTotals) {
             const b = String(bKey || 'JOGESHWARI').toUpperCase().trim();
@@ -24386,15 +24873,7 @@ var misExpandedManagers = new Set();
       if (!mgrOnly && typeof computeManagerTotalsFromPaidRecords === 'function') {
         mgrTotals = computeManagerTotalsFromPaidRecords(getRoleScopedPaidRecords(), todayDateStr, getAllCompanyOfficersReadOnly());
       } else if (mgrOnly) {
-        mgrTotals = (companyView && companyView.managerTotals && companyView.managerTotalsDate === todayDateStr)
-          ? companyView.managerTotals
-          : null;
-        if (!mgrTotals) {
-          try {
-            const cachedMgr = JSON.parse(localStorage.getItem('shaha_company_view_manager_totals_cache') || 'null');
-            if (cachedMgr && cachedMgr.date === todayDateStr && cachedMgr.totals) mgrTotals = cachedMgr.totals;
-          } catch(e) {}
-        }
+        mgrTotals = (typeof getCompanyViewManagerTotals === 'function') ? getCompanyViewManagerTotals(todayDateStr) : null;
       }
       if (mgrTotals && Object.keys(mgrTotals).length > 0) {
         for (const mk in managersMap) {
