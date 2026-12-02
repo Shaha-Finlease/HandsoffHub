@@ -4315,7 +4315,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261202_124300";
+    const APP_BUILD_ID = "BUILD_20261202_143500";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://qoxotsrnbovprjdaacbk.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'sb_publishable_cKuWSRALJJDDIhzzz-e2Bw_c0XAVR6A';
@@ -4738,6 +4738,48 @@
     let octoberPaidFileRecords = [];
     let isOctoberPaidLoading = false;
 
+    function isNov2026PaidRecord(r) {
+      if (!r) return false;
+      const pd = String(r.pay_date || '').trim();
+      if (!pd) return false;
+      if (/(?:^|[-/\s])Nov(?:ember)?[-/\s]*2026\b/i.test(pd)) return true;
+      if (/^2026[-/]11(?:[-/]|$)/.test(pd)) return true;
+      if (/^\d{1,2}[-/]11[-/]2026$/.test(pd)) return true;
+      return false;
+    }
+
+    function purgeLegacyLocalNovPaidCacheOnce() {
+      try {
+        const DONE_TOKEN = 'BUILD_20261202_143500';
+        if (localStorage.getItem('shaha_nov_cache_purged_v1') === DONE_TOKEN) return;
+        try {
+          const rawPins = localStorage.getItem('shaha_pinned_paid_cases_v1');
+          if (rawPins) {
+            const parsed = JSON.parse(rawPins);
+            if (Array.isArray(parsed)) {
+              const cleaned = parsed.filter(r => !isNov2026PaidRecord(r));
+              localStorage.setItem('shaha_pinned_paid_cases_v1', JSON.stringify(cleaned));
+            }
+          }
+        } catch (e) {}
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          if (
+            k.startsWith('shaha_paid_file_records_') ||
+            k.startsWith('shaha_paid_delta_cursor_v1_') ||
+            k.startsWith('shaha_company_view_') ||
+            k.startsWith('shaha_mgr_totals_cache_')
+          ) {
+            toRemove.push(k);
+          }
+        }
+        toRemove.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+        localStorage.setItem('shaha_nov_cache_purged_v1', DONE_TOKEN);
+      } catch (e) {}
+    }
+
     function earlyRestorePaidRecords() {
       try {
         const sessRaw = localStorage.getItem('shaha_portal_session_v4');
@@ -4780,7 +4822,7 @@
         paidFileRecords = Array.from(byKey.values());
       } catch(e) {}
     }
-    try { earlyRestorePaidRecords(); } catch(e) {}
+    try { purgeLegacyLocalNovPaidCacheOnce(); earlyRestorePaidRecords(); } catch(e) {}
 
     function normalizeOctBankKey(rawVal) {
       const up = String(rawVal || '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -8480,7 +8522,9 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
           merged = mergePaidCaseArrays(cloudPins, [...localPins, patchedPrio], prioIds);
         } else {
-          merged = mergePaidCaseArrays(localPins, cloudPins);
+          // Never passively resurrect retired Nov-2026 rows from browser localStorage pins
+          const safeLocalPins = (localPins || []).filter(c => !isNov2026PaidRecord(c));
+          merged = mergePaidCaseArrays(safeLocalPins, cloudPins);
         }
         writeLocalPinnedPaidCases(merged);
 
@@ -8606,7 +8650,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         const baseUrl = String(supabaseClient.supabaseUrl || localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL || '').replace(/\/+$/, '');
         const apiKey = String(supabaseClient.supabaseKey || localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_KEY || '');
         if (!baseUrl || !apiKey) return false;
-        if (!String(apiKey).startsWith('sb_')) {
+        if (!String(apiKey).startsWith('sb_') || !/\.supabase\.co/i.test(baseUrl)) {
           const schemaRes = await fetch(`${baseUrl}/rest/v1/`, {
             method: 'GET',
             headers: { 'apikey': apiKey, 'Authorization': `Bearer ${apiKey}` }
