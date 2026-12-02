@@ -4315,10 +4315,10 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261201_160000";
+    const APP_BUILD_ID = "BUILD_20261202_124300";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
-    const DEFAULT_SUPABASE_URL = 'https://iidqsjjkhoxehzmzrjho.supabase.co';
-    const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlpZHFzampraG94ZWh6bXpyamhvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NzkzNjIsImV4cCI6MjEwODE1NTM2Mn0.rZL7Ebnpjp89qcR6i3Pvzytwefb3__gidew226yyDj0';
+    const DEFAULT_SUPABASE_URL = 'https://qoxotsrnbovprjdaacbk.supabase.co';
+    const DEFAULT_SUPABASE_KEY = 'sb_publishable_cKuWSRALJJDDIhzzz-e2Bw_c0XAVR6A';
     const SESSION_INACTIVITY_LIMIT_MS = 8 * 60 * 60 * 1000; // 8 Hours (Standard Shift Session)
     const REMEMBER_ME_SESSION_LIMIT_MS = 30 * 24 * 60 * 60 * 1000; // 30 Days ("Keep me signed in")
 
@@ -6313,11 +6313,13 @@ const CANONICAL_CALLER_DIRECTORY = {
           if (credsMigrated && typeof saveCredentialsToCloud === 'function') saveCredentialsToCloud().catch(()=>{});
           if (typeof savePaidFileToCloud === 'function' && paidUpdated) savePaidFileToCloud().catch(()=>{});
           if (typeof saveLeaderboardToCloud === 'function' && misUpdated) saveLeaderboardToCloud().catch(()=>{});
-          try {
-            // Also clean up any legacy partitions in Supabase
-            supabaseClient.from('bank_transactions').delete().eq('ref_no', 'SYS_PAID_RECORDS_ANURADHA').then(()=>{});
-            supabaseClient.from('bank_transactions').delete().eq('ref_no', 'SYS_LEADERBOARD_MIS_ANURADHA').then(()=>{});
-          } catch(e) {}
+          if (credsMigrated || paidUpdated || misUpdated) {
+            try {
+              // Also clean up any legacy partitions in Supabase only when migration actually happened
+              supabaseClient.from('bank_transactions').delete().eq('ref_no', 'SYS_PAID_RECORDS_ANURADHA').then(()=>{});
+              supabaseClient.from('bank_transactions').delete().eq('ref_no', 'SYS_LEADERBOARD_MIS_ANURADHA').then(()=>{});
+            } catch(e) {}
+          }
         }
       } catch(err) {
         console.warn('Auto-migration error:', err);
@@ -7459,7 +7461,33 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
     }
 
+    function migrateLegacySupabaseOverride() {
+      try {
+        const savedUrl = String(localStorage.getItem('supabase_url') || '').trim();
+        const savedKey = String(localStorage.getItem('supabase_key') || '').trim();
+        const seenDefault = String(localStorage.getItem('supabase_default_url_seen') || '').trim();
+        const defaultUrl = String(DEFAULT_SUPABASE_URL || '').trim();
+        // Keep local/custom non-Supabase URLs untouched (e.g., localhost E2E mock servers)
+        if (savedUrl && !/\.supabase\.co/i.test(savedUrl)) return;
+        const isLegacyRetired = /iidqsjjkhoxehzmzrjho\.supabase\.co/i.test(savedUrl);
+        const isStaleOverride = Boolean(
+          defaultUrl &&
+          seenDefault !== defaultUrl &&
+          ((savedUrl && savedUrl !== defaultUrl) || (!savedUrl && savedKey && savedKey !== String(DEFAULT_SUPABASE_KEY || '').trim()))
+        );
+        if (isLegacyRetired || isStaleOverride) {
+          localStorage.removeItem('supabase_url');
+          localStorage.removeItem('supabase_key');
+          try { _paidRecordsTableState = null; } catch (e) {}
+        }
+        if (defaultUrl && seenDefault !== defaultUrl) {
+          localStorage.setItem('supabase_default_url_seen', defaultUrl);
+        }
+      } catch (e) {}
+    }
+
     function initSupabase() {
+      migrateLegacySupabaseOverride();
       const gsheetUrl = localStorage.getItem('google_sheet_url') || DEFAULT_GOOGLE_SHEET_URL;
       const url = localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL;
       const key = localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_KEY;
@@ -8578,26 +8606,33 @@ const CANONICAL_CALLER_DIRECTORY = {
         const baseUrl = String(supabaseClient.supabaseUrl || localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL || '').replace(/\/+$/, '');
         const apiKey = String(supabaseClient.supabaseKey || localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_KEY || '');
         if (!baseUrl || !apiKey) return false;
-        const schemaRes = await fetch(`${baseUrl}/rest/v1/`, {
-          method: 'GET',
-          headers: { 'apikey': apiKey, 'Authorization': `Bearer ${apiKey}` }
-        });
-        if (!schemaRes.ok) {
-          if (schemaRes.status === 404) _paidRecordsTableState = false;
-          return false;
-        }
-        const schema = await schemaRes.json();
-        const defs = (schema && schema.definitions) || (schema && schema.components && schema.components.schemas) || {};
-        const hasTable = Boolean(defs && (defs.paid_records || Object.keys(defs).some(k => k.toLowerCase() === 'paid_records')));
-        if (!hasTable) {
-          _paidRecordsTableState = false;
-          return false;
+        if (!String(apiKey).startsWith('sb_')) {
+          const schemaRes = await fetch(`${baseUrl}/rest/v1/`, {
+            method: 'GET',
+            headers: { 'apikey': apiKey, 'Authorization': `Bearer ${apiKey}` }
+          });
+          if (!schemaRes.ok) {
+            if (schemaRes.status === 404) _paidRecordsTableState = false;
+            return false;
+          }
+          const schema = await schemaRes.json();
+          const defs = (schema && schema.definitions) || (schema && schema.components && schema.components.schemas) || {};
+          const hasTable = Boolean(defs && (defs.paid_records || Object.keys(defs).some(k => k.toLowerCase() === 'paid_records')));
+          if (!hasTable) {
+            _paidRecordsTableState = false;
+            return false;
+          }
         }
         const { data, error } = await supabaseClient
           .from('paid_records')
           .select('id')
           .limit(1);
-        if (error) return false;
+        if (error) {
+          if (error.code === 'PGRST205' || error.status === 404 || /paid_records/i.test(String(error.message || ''))) {
+            _paidRecordsTableState = false;
+          }
+          return false;
+        }
         if (Array.isArray(data) && data.length > 0) {
           _paidRecordsTableState = true;
           return true;
@@ -8674,6 +8709,19 @@ const CANONICAL_CALLER_DIRECTORY = {
         return q.order('updated_at', { ascending: true }).order('id', { ascending: true });
       });
 
+      if (!isIncremental && rows.length === 0) {
+        try {
+          const { data: probeRows, error: probeErr } = await supabaseClient
+            .from('paid_records')
+            .select('id')
+            .eq('deleted', false)
+            .limit(1);
+          if (!probeErr && (!probeRows || probeRows.length === 0)) {
+            return false;
+          }
+        } catch (probeEx) {}
+      }
+
       const byKey = new Map();
       if (isIncremental) {
         paidFileRecords.forEach((r, idx) => {
@@ -8726,6 +8774,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (typeof autoMigrateAnuradhaToSubhashree === 'function') autoMigrateAnuradhaToSubhashree();
       localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
       if (maxUpdatedAt) localStorage.setItem(cursorStorageKey, maxUpdatedAt);
+      return true;
     }
 
     async function upsertSinglePaidRecordToCloud(rec) {
@@ -8807,12 +8856,14 @@ const CANONICAL_CALLER_DIRECTORY = {
               }
             }
           }
-          await loadPaidRecordsFromNormalizedTable(isAdm, myDisplayMgr, isAdm ? 'admin' : myMgrName, localKey);
-          if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
-          if (currentTab === 'paid-file') renderPaidFileTable();
-          populateOfficerDropdowns();
-          syncLiveCollectionFromPaidFile(false);
-          return;
+          const normOk = await loadPaidRecordsFromNormalizedTable(isAdm, myDisplayMgr, isAdm ? 'admin' : myMgrName, localKey);
+          if (normOk !== false) {
+            if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
+            if (currentTab === 'paid-file') renderPaidFileTable();
+            populateOfficerDropdowns();
+            syncLiveCollectionFromPaidFile(false);
+            return;
+          }
         } catch (e) {
           console.warn('[paid_records] falling back to legacy bank_transactions:', e);
         }
@@ -9013,13 +9064,14 @@ const CANONICAL_CALLER_DIRECTORY = {
               partRes.data.forEach(row => {
                 try {
                   if (row.ref_no === 'SYS_PAID_RECORDS_OCTOBER_2026' || row.ref_no === 'SYS_PINNED_PAID_CASES') return;
-                  if (row.ref_no.toLowerCase() === 'sys_paid_records_general') return;
                   let rowMgr = '';
                   let partMk = '';
+                  let partCanon = '';
                   const pMatch = (row.ref_no || '').match(/^SYS_PAID_RECORDS_(.+)$/i);
                   if (pMatch) {
                     partMk = pMatch[1].toLowerCase();
                     const rk = USER_CREDENTIALS[partMk] ? partMk : resolveManagerUserKey(partMk.replace(/_/g, ' '));
+                    partCanon = rk || partMk;
                     if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
                   }
                   const list = JSON.parse(row.narration);
@@ -9027,7 +9079,8 @@ const CANONICAL_CALLER_DIRECTORY = {
                     list.forEach((r, idx) => {
                       if (!r) return;
                       if (!r.manager && rowMgr) r.manager = rowMgr;
-                      if (partMk && r.manager && getManagerStorageKey(r.manager) !== partMk && partMk !== 'unclaimed') {
+                      const recCanon = r.manager ? getManagerStorageKey(r.manager) : '';
+                      if (partCanon && recCanon && recCanon !== partCanon && partMk !== 'unclaimed' && partMk !== 'general') {
                         return;
                       }
                       upsertBest(r, idx, false);
@@ -11948,6 +12001,16 @@ const CANONICAL_CALLER_DIRECTORY = {
     // ==========================================
     // TAB SWITCHING LOGIC
     // ==========================================
+    function refreshCompanySummaryForTab(targetTab, renderFn) {
+      const needsOct = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue() === 'OCTOBER' && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function');
+      const tasks = [];
+      if (needsOct) tasks.push(loadOctoberPaidFileRecords());
+      if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') tasks.push(loadCompanyCollectionData());
+      if (tasks.length > 0) {
+        Promise.all(tasks).then(() => { if (currentTab === targetTab && typeof renderFn === 'function') renderFn(); }).catch(console.error);
+      }
+    }
+
     function switchTab(tabId) {
       if (tabId === 'dashboard' || !tabId) tabId = 'today-collection';
       const tabNames = { 'today-collection': 'Today', 'total-collection': 'Overall Summary', 'branch-collection': 'Branch wise', 'manager-collection': 'Manager wise', 'sdlm-comparison': 'SDLM Comparison', 'caller-targets': 'Manager & Caller Targets', 'day-graph': 'Day wise graph', 'mis-report': 'Daily MIS', 'paid-file': 'Paid data', 'team-progress': 'Team progress', 'admin-permissions': 'Users & access' };
@@ -12016,6 +12079,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           renderTop3Dashboard();
         } else if (tabId === 'today-collection') {
           renderTodayCollectionTab();
+          refreshCompanySummaryForTab('today-collection', renderTodayCollectionTab);
         } else if (tabId === 'total-collection') {
           renderTotalCollectionTab();
         } else if (tabId === 'mis-report') {
@@ -12039,14 +12103,10 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         } else if (tabId === 'branch-collection') {
           renderBranchWiseCollection();
-          if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') {
-            loadCompanyCollectionData().then(() => { if (currentTab === 'branch-collection') renderBranchWiseCollection(); }).catch(console.error);
-          }
+          refreshCompanySummaryForTab('branch-collection', renderBranchWiseCollection);
         } else if (tabId === 'manager-collection') {
           renderManagerWiseCollection();
-          if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') {
-            loadCompanyCollectionData().then(() => { if (currentTab === 'manager-collection') renderManagerWiseCollection(); }).catch(console.error);
-          }
+          refreshCompanySummaryForTab('manager-collection', renderManagerWiseCollection);
         } else if (tabId === 'sdlm-comparison') {
           renderSdlmComparisonTab();
         } else if (tabId === 'caller-targets') {
@@ -14319,8 +14379,8 @@ const CANONICAL_CALLER_DIRECTORY = {
       const myMgrName = getCurrentManagerIdentifier();
       const myMgrKey = isMgrViewer ? resolveManagerUserKey(myMgrName) : '';
 
-      // Count unique customer cases today per manager and branch (deduplicating multiple payments for same customer)
-      const allRecs = (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords() : paidFileRecords) || [];
+      // Count unique customer cases today per manager and branch (strictly scoped to own manager when logged in as Manager)
+      const allRecs = (typeof getRoleScopedPaidRecords === 'function' ? getRoleScopedPaidRecords() : paidFileRecords) || [];
       const todayPaidRecs = allRecs.filter(r => r && !isRecordTombstoned(r) && isSameDate(r.pay_date, todayDateStr));
       const todayCustsByMgr = {};
       const todayCustsByBranch = {};
@@ -15757,6 +15817,16 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       }
 
+      const isAdminOrMgmt = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
+      const isManagerRole = (currentRole === 'MANAGER');
+      const myMgrScopeKey = !isAdminOrMgmt ? resolveManagerUserKey(getCurrentManagerIdentifier()) : '';
+      const managersToProcess = !isAdminOrMgmt
+        ? managersList.filter(m => {
+            const rk = resolveManagerUserKey(m.name) || resolveManagerUserKey(m.key) || getManagerStorageKey(m.name);
+            return isOfficerUnderManager({ manager: m.name }, getCurrentManagerIdentifier()) || (myMgrScopeKey && rk === myMgrScopeKey);
+          })
+        : managersList;
+
       const drrDaysRemaining = (typeof getMisDrrDaysRemaining === 'function') ? getMisDrrDaysRemaining() : 1;
       let grandProjection = 0;
       let grandTodayCollected = 0;
@@ -15765,7 +15835,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       let grandDrr = 0;
       let grandGap = 0;
 
-      const mgrRowsData = managersList.map(mgr => {
+      const mgrRowsData = managersToProcess.map(mgr => {
         const projData = getTodayProjectionForManager(todayStr, mgr.name);
         const projAmount = Number(projData.amount) || 0;
 
@@ -15859,9 +15929,6 @@ const CANONICAL_CALLER_DIRECTORY = {
       });
 
       mgrRowsData.sort((a, b) => (b.collected - a.collected) || (b.projection - a.projection) || a.name.localeCompare(b.name));
-
-      const isAdminOrMgmt = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
-      const isManagerRole = (currentRole === 'MANAGER');
 
       // Gating Projection Update Buttons in Today Tab:
       // "ye process her ek manager karega admin nhi"
@@ -15960,7 +16027,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       const projTbody = document.getElementById('today-tab-proj-tbody');
       const projTfoot = document.getElementById('today-tab-proj-tfoot');
       const projBadge = document.getElementById('today-tab-proj-summary-badge');
-      if (projBadge) projBadge.innerText = `${mgrRowsData.length} Managers`;
+      if (projBadge) projBadge.innerText = isManagerRole ? `${mgrRowsData.length} Manager${mgrRowsData.length === 1 ? '' : 's'}` : `${mgrRowsData.length} Managers`;
 
       if (projTbody) {
         if (mgrRowsData.length === 0) {
@@ -16043,7 +16110,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           : Math.round(grandMonthBalance / Math.max(1, drrDaysRemaining));
         projTfoot.innerHTML = `
           <tr style="background: var(--raised-2); border-top: 2px solid var(--line); color: var(--ink);">
-            <td colspan="3" class="p-2.5 text-left font-black uppercase tracking-wider" style="color: var(--ink);">GRAND TOTAL (${mgrRowsData.length} MANAGERS)</td>
+            <td colspan="3" class="p-2.5 text-left font-black uppercase tracking-wider" style="color: var(--ink);">${isManagerRole ? 'MY TEAM TOTAL' : `GRAND TOTAL (${mgrRowsData.length} MANAGERS)`}</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #b45309;" title="Company Total DRR Needed: ${drrDaysRemaining} working days remaining (Balance: ${formatCurrency(grandMonthBalance)})">${formatCurrency(grandNetDrr)}</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #174375;">${formatCurrency(grandProjection)}</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: var(--good);">${formatCurrency(grandTodayCollected)}</td>
@@ -20456,28 +20523,84 @@ const CANONICAL_CALLER_DIRECTORY = {
       creditBranch(r.manager || r.officer, Number(r.amount) || 0);
     }
 
+    function getCompanyViewYmSource(memMap, cacheKey, myMgrKeyNorm) {
+      if (memMap) return memMap;
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (cached && cached.data && (!myMgrKeyNorm || !cached.mgr || cached.mgr === myMgrKeyNorm)) {
+          return cached.data;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function accumulateCompanyViewYmTotals(byKey, pEnd, out) {
+      if (!byKey || !pEnd || !pEnd.d) return;
+      for (const k in byKey) {
+        const days = byKey[k] || {};
+        for (const dStr in days) {
+          const d = Number(dStr);
+          const amt = Number(days[dStr]) || 0;
+          if (!amt) continue;
+          if (d === pEnd.d) {
+            if (!out[k]) out[k] = { aoy: 0, today: 0 };
+            out[k].today += amt;
+          } else if (d >= 1 && d < pEnd.d) {
+            if (!out[k]) out[k] = { aoy: 0, today: 0 };
+            out[k].aoy += amt;
+          }
+        }
+      }
+    }
+
+    function getCompanyViewManagerKeyNorm() {
+      const myMgrIdent = getCurrentManagerIdentifier();
+      return resolveManagerUserKey(myMgrIdent) || getManagerStorageKey(myMgrIdent);
+    }
+
     function getCompanyViewBranchTotals(todayDateStr) {
       const nonBr = new Set(['ALL', 'ALL BRANCHES', 'HQ', 'HEAD OFFICE', 'OPS', 'SYSTEM']);
       const pEnd = parseDateParts(todayDateStr);
-      if (companyView && companyView.otherBranchByYm && pEnd && pEnd.y && pEnd.m) {
+      const myMgrKeyNorm = getCompanyViewManagerKeyNorm();
+      const ymMap = getCompanyViewYmSource(companyView && companyView.otherBranchByYm, 'shaha_company_view_branch_ym_cache', myMgrKeyNorm);
+      const isOctTarget = Boolean(pEnd && pEnd.y === 2026 && pEnd.m === 10);
+      const hasOctPaid = isOctTarget && typeof octoberPaidFileRecords !== 'undefined' && Array.isArray(octoberPaidFileRecords) && octoberPaidFileRecords.length > 0;
+
+      if ((ymMap || hasOctPaid) && pEnd && pEnd.y && pEnd.m) {
         const ym = `${pEnd.y}-${String(pEnd.m).padStart(2, '0')}`;
         const out = {};
-        const byBranch = companyView.otherBranchByYm[ym] || {};
-        for (const b in byBranch) {
-          const days = byBranch[b] || {};
-          for (const dStr in days) {
-            const d = Number(dStr);
-            const amt = Number(days[dStr]) || 0;
-            if (!amt) continue;
-            if (d === pEnd.d) {
-              if (!out[b]) out[b] = { aoy: 0, today: 0 };
-              out[b].today += amt;
-            } else if (d >= 1 && d < pEnd.d) {
-              if (!out[b]) out[b] = { aoy: 0, today: 0 };
-              out[b].aoy += amt;
+        const byBranch = (ymMap && ymMap[ym]) || {};
+        accumulateCompanyViewYmTotals(byBranch, pEnd, out);
+
+        if (hasOctPaid && Object.keys(byBranch).length === 0) {
+          octoberPaidFileRecords.forEach(r => {
+            if (!r || isRecordTombstoned(r)) return;
+            if (Array.isArray(r.splits) && r.splits.length > 0) {
+              const otherSplits = r.splits.filter(sp => {
+                if (!sp) return false;
+                let mIdent = String(sp.manager || r.manager || '').trim();
+                if ((!mIdent || NON_MANAGER_TARGET_NAMES.has(mIdent.toUpperCase())) && (sp.officer || r.officer) && typeof getCallerCanonicalManager === 'function') {
+                  mIdent = getCallerCanonicalManager(sp.officer || r.officer, '') || '';
+                }
+                const mk = resolveManagerUserKey(mIdent) || getManagerStorageKey(mIdent);
+                return !myMgrKeyNorm || mk !== myMgrKeyNorm;
+              });
+              if (otherSplits.length > 0) {
+                accumulatePaidRecordByBranch(out, { ...r, splits: otherSplits }, todayDateStr, nonBr, { totalsOnly: true });
+              }
+            } else {
+              let mIdent = String(r.manager || '').trim();
+              if ((!mIdent || NON_MANAGER_TARGET_NAMES.has(mIdent.toUpperCase())) && r.officer && typeof getCallerCanonicalManager === 'function') {
+                mIdent = getCallerCanonicalManager(r.officer, '') || '';
+              }
+              const mk = resolveManagerUserKey(mIdent) || getManagerStorageKey(mIdent);
+              if (!myMgrKeyNorm || mk !== myMgrKeyNorm) {
+                accumulatePaidRecordByBranch(out, r, todayDateStr, nonBr, { totalsOnly: true });
+              }
             }
-          }
+          });
         }
+
         const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
         ownRecs.forEach(r => accumulatePaidRecordByBranch(out, r, todayDateStr, nonBr, { totalsOnly: true }));
         return out;
@@ -20494,27 +20617,30 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     function getCompanyViewManagerTotals(todayDateStr) {
       const pEnd = parseDateParts(todayDateStr);
-      if (companyView && companyView.otherMgrByYm && pEnd && pEnd.y && pEnd.m) {
+      const myMgrKeyNorm = getCompanyViewManagerKeyNorm();
+      const ymMap = getCompanyViewYmSource(companyView && companyView.otherMgrByYm, 'shaha_company_view_mgr_ym_cache', myMgrKeyNorm);
+      const isOctTarget = Boolean(pEnd && pEnd.y === 2026 && pEnd.m === 10);
+      const hasOctPaid = isOctTarget && typeof octoberPaidFileRecords !== 'undefined' && Array.isArray(octoberPaidFileRecords) && octoberPaidFileRecords.length > 0;
+
+      if ((ymMap || hasOctPaid) && pEnd && pEnd.y && pEnd.m) {
         const ym = `${pEnd.y}-${String(pEnd.m).padStart(2, '0')}`;
         const out = {};
-        const byMgr = companyView.otherMgrByYm[ym] || {};
-        for (const mk in byMgr) {
-          const days = byMgr[mk] || {};
-          for (const dStr in days) {
-            const d = Number(dStr);
-            const amt = Number(days[dStr]) || 0;
-            if (!amt) continue;
-            if (d === pEnd.d) {
-              if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
-              out[mk].today += amt;
-            } else if (d >= 1 && d < pEnd.d) {
-              if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
-              out[mk].aoy += amt;
-            }
+        const byMgr = (ymMap && ymMap[ym]) || {};
+        accumulateCompanyViewYmTotals(byMgr, pEnd, out);
+
+        if (hasOctPaid && Object.keys(byMgr).length === 0) {
+          const octAllMgrs = computeManagerTotalsFromPaidRecords(octoberPaidFileRecords, todayDateStr, [], false);
+          for (const mk in octAllMgrs) {
+            if (myMgrKeyNorm && mk === myMgrKeyNorm) continue;
+            out[mk] = {
+              aoy: Number(octAllMgrs[mk].aoy) || 0,
+              today: Number(octAllMgrs[mk].today) || 0
+            };
           }
         }
+
         const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
-        const ownTotals = computeManagerTotalsFromPaidRecords(ownRecs, todayDateStr, []);
+        const ownTotals = computeManagerTotalsFromPaidRecords(ownRecs, todayDateStr, [], true);
         for (const mk in ownTotals) {
           if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
           out[mk].aoy += Number(ownTotals[mk].aoy) || 0;
@@ -20608,16 +20734,72 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         } catch (e) {}
 
-        const records = [];
-        const ids = new Set();
-        const addRec = r => {
-          if (!r || isRecordTombstoned(r)) return;
-          const idKey = (r.id !== undefined && r.id !== null) ? String(r.id) : `${r.pay_date}_${r.amount}_${r.cust_id}_${r.officer}_${records.length}`;
-          if (ids.has(idKey)) return;
-          ids.add(idKey);
-          records.push(r);
+        const bestRecsByKey = new Map();
+        const upsertRec = (r, idx = 0, preferOnTie = false) => {
+          if (!r || deletedPaidRecordIds.has(String(r.id)) || isRecordTombstoned(r)) return;
+          const pDate = r.pay_date ? parseDateParts(r.pay_date) : null;
+          if (pDate && pDate.y === 2026 && pDate.m === 10) return;
+          const k = typeof getPaidRecUniqKey === 'function'
+            ? getPaidRecUniqKey(r, idx)
+            : ((r.id !== undefined && r.id !== null) ? String(r.id) : `${r.pay_date}_${r.amount}_${r.cust_id}_${r.officer}_${bestRecsByKey.size}`);
+          if (!k) return;
+          const prev = bestRecsByKey.get(k);
+          if (!prev) {
+            bestRecsByKey.set(k, r);
+          } else {
+            const nTs = typeof getPaidRecTs === 'function' ? getPaidRecTs(r) : 0;
+            const pTs = typeof getPaidRecTs === 'function' ? getPaidRecTs(prev) : 0;
+            if (nTs > pTs || (preferOnTie && nTs === pTs)) {
+              bestRecsByKey.set(k, r);
+            }
+          }
         };
-        (paidFileRecords || []).forEach(addRec);
+
+        const absorbMisRows = (lbRows) => {
+          const masterRow = (lbRows || []).find(r => r.ref_no === 'SYS_LEADERBOARD_MIS');
+          if (masterRow) {
+            parse(masterRow).forEach(o => { if (o) o._fromMaster = true; mergeOther(o); });
+          }
+          (lbRows || []).filter(r => r.ref_no !== 'SYS_LEADERBOARD_MIS').forEach(row => {
+            let rowMgr = '';
+            const mMatch = (row.ref_no || '').match(/^SYS_LEADERBOARD_MIS_(.+)$/i);
+            if (mMatch) {
+              const mk = mMatch[1].toLowerCase();
+              const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
+              if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
+            }
+            parse(row).forEach(o => {
+              if (o && !o.manager && rowMgr) o.manager = rowMgr;
+              mergeOther(o);
+            });
+          });
+        };
+
+        const absorbBankPaidRows = (pfRes, masterRes) => {
+          let absorbed = false;
+          if (pfRes && !pfRes.error && Array.isArray(pfRes.data)) {
+            absorbed = true;
+            pfRes.data.forEach(row => {
+              if (!row || row.ref_no === 'SYS_PAID_RECORDS_OCTOBER_2026' || row.ref_no === 'SYS_PINNED_PAID_CASES') return;
+              let rowMgr = '';
+              const pMatch = (row.ref_no || '').match(/^SYS_PAID_RECORDS_(.+)$/i);
+              if (pMatch) {
+                const mk = pMatch[1].toLowerCase();
+                const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
+                if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
+              }
+              parse(row).forEach((r, idx) => {
+                if (r && !r.manager && rowMgr) r.manager = rowMgr;
+                upsertRec(r, idx, false);
+              });
+            });
+          }
+          if (masterRes && !masterRes.error && Array.isArray(masterRes.data) && masterRes.data.length > 0 && masterRes.data[0].narration) {
+            absorbed = true;
+            parse(masterRes.data[0]).forEach((r, idx) => upsertRec(r, idx, true));
+          }
+          return absorbed;
+        };
 
         // Merge from localStorage for local/offline testing
         try {
@@ -20630,10 +20812,10 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
           for (let i = 0; i < localStorage.length; i++) {
             const lk = localStorage.key(i);
-            if (lk && lk.startsWith('shaha_paid_file_records_')) {
+            if (lk && lk.startsWith('shaha_paid_file_records_') && lk !== 'shaha_paid_file_records_october_2026') {
               try {
                 const subParsed = JSON.parse(localStorage.getItem(lk));
-                if (Array.isArray(subParsed)) subParsed.forEach(addRec);
+                if (Array.isArray(subParsed)) subParsed.forEach((r, idx) => upsertRec(r, idx, false));
               } catch(e) {}
             }
             if (lk && lk.startsWith('shaha_leaderboard_mis_v2_') && lk !== 'shaha_leaderboard_mis_v2') {
@@ -20644,6 +20826,7 @@ const CANONICAL_CALLER_DIRECTORY = {
             }
           }
         } catch(e) {}
+        (paidFileRecords || []).forEach((r, idx) => upsertRec(r, idx, true));
 
         if (supabaseClient && await isPaidRecordsTableReady()) {
           const [lb, pinsRes, paidAggRows] = await Promise.all([
@@ -20651,77 +20834,41 @@ const CANONICAL_CALLER_DIRECTORY = {
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
             fetchPaidRowsPaged(() => supabaseClient.from('paid_records').select('id,manager,officer,pay_date,pay_ym,amount,splits,deleted,updated_at').eq('deleted', false).order('id', { ascending: true }))
           ]);
-          if (!lb.error) {
+          if (lb && !lb.error) absorbMisRows(lb.data || []);
+          if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
+            parse(pinsRes.data[0]).forEach(p => mergeOther(p));
+          }
+          if (Array.isArray(paidAggRows) && paidAggRows.length > 0) {
             _companyViewFetchedAt = Date.now();
             _companyViewFetchedMgr = myMgrIdent;
-            const masterRow = (lb.data || []).find(r => r.ref_no === 'SYS_LEADERBOARD_MIS');
-            if (masterRow) {
-              parse(masterRow).forEach(o => { if (o) o._fromMaster = true; mergeOther(o); });
+            paidAggRows.forEach((r, idx) => upsertRec(r, idx, true));
+          } else {
+            const [pfFb, masterFb] = await Promise.all([
+              supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }),
+              supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_PAID_FILE_RECORDS').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1)
+            ]);
+            if (absorbBankPaidRows(pfFb, masterFb)) {
+              _companyViewFetchedAt = Date.now();
+              _companyViewFetchedMgr = myMgrIdent;
             }
-            (lb.data || []).filter(r => r.ref_no !== 'SYS_LEADERBOARD_MIS').forEach(row => {
-              let rowMgr = '';
-              const mMatch = (row.ref_no || '').match(/^SYS_LEADERBOARD_MIS_(.+)$/i);
-              if (mMatch) {
-                const mk = mMatch[1].toLowerCase();
-                const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
-                if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
-              }
-              parse(row).forEach(o => {
-                if (o && !o.manager && rowMgr) o.manager = rowMgr;
-                mergeOther(o);
-              });
-            });
-            if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
-              parse(pinsRes.data[0]).forEach(p => mergeOther(p));
-            }
-            (paidAggRows || []).forEach(r => addRec(r));
           }
         } else if (supabaseClient) {
-          const [lb, pf, pinsRes] = await Promise.all([
+          const [lb, pf, masterRes, pinsRes] = await Promise.all([
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_LEADERBOARD_MIS%').order('updated_at', { ascending: true, nullsFirst: true }).order('id', { ascending: true }),
-            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PAID_RECORDS_GENERAL'),
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }),
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_PAID_FILE_RECORDS').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1)
           ]);
-          if (!lb.error && !pf.error) {
+          if (lb && !lb.error) absorbMisRows(lb.data || []);
+          if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
+            parse(pinsRes.data[0]).forEach(p => mergeOther(p));
+          }
+          if (absorbBankPaidRows(pf, masterRes)) {
             _companyViewFetchedAt = Date.now();
             _companyViewFetchedMgr = myMgrIdent;
-            // Master SYS_LEADERBOARD_MIS has authoritative targets
-            const masterRow = (lb.data || []).find(r => r.ref_no === 'SYS_LEADERBOARD_MIS');
-            if (masterRow) {
-              parse(masterRow).forEach(o => { if (o) o._fromMaster = true; mergeOther(o); });
-            }
-            const otherRows = (lb.data || []).filter(r => r.ref_no !== 'SYS_LEADERBOARD_MIS');
-            otherRows.forEach(row => {
-              let rowMgr = '';
-              const mMatch = (row.ref_no || '').match(/^SYS_LEADERBOARD_MIS_(.+)$/i);
-              if (mMatch) {
-                const mk = mMatch[1].toLowerCase();
-                const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
-                if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
-              }
-              parse(row).forEach(o => {
-                if (o && !o.manager && rowMgr) o.manager = rowMgr;
-                mergeOther(o);
-              });
-            });
-            if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
-              parse(pinsRes.data[0]).forEach(p => mergeOther(p));
-            }
-            (pf.data || []).forEach(row => {
-              let rowMgr = '';
-              const pMatch = (row.ref_no || '').match(/^SYS_PAID_RECORDS_(.+)$/i);
-              if (pMatch) {
-                const mk = pMatch[1].toLowerCase();
-                const rk = USER_CREDENTIALS[mk] ? mk : resolveManagerUserKey(mk.replace(/_/g, ' '));
-                if (rk && USER_CREDENTIALS[rk]) rowMgr = USER_CREDENTIALS[rk].name;
-              }
-              parse(row).forEach(r => {
-                if (r && !r.manager && rowMgr) r.manager = rowMgr;
-                addRec(r);
-              });
-            });
           }
         }
+        const records = Array.from(bestRecsByKey.values());
 
         // Ensure standalone/seeded callers (e.g. SAROJ, CUSTOMER SERVICE) and their aliases are present
         if (typeof SEED_OFFICERS !== 'undefined' && Array.isArray(SEED_OFFICERS)) {
@@ -20847,16 +20994,10 @@ const CANONICAL_CALLER_DIRECTORY = {
             recordOtherBranchAndMgr(r.manager, r.officer, Number(r.amount) || 0, pDate);
           }
         });
-        (collectionRequests || []).forEach(q => {
-          if (!q || q.status !== 'APPROVED' || q.type === 'INACTIVE' || q.type === 'ACTIVE') return;
-          const pDate = parseDateParts(q.date);
-          if (!pDate) return;
-          recordOtherBranchAndMgr(q.manager, q.caller_name || q.caller, Number(q.amount) || 0, pDate);
-        });
 
         const branchTotals = {};
         records.forEach(r => accumulatePaidRecordByBranch(branchTotals, r, todayStr, nonBr, { totalsOnly: true }));
-        const managerTotals = computeManagerTotalsFromPaidRecords(records, todayStr, []);
+        const managerTotals = computeManagerTotalsFromPaidRecords(records, todayStr, [], true);
 
         companyView = {
           others: officers.slice(ownCount),
@@ -20871,11 +21012,13 @@ const CANONICAL_CALLER_DIRECTORY = {
           localStorage.setItem('shaha_company_view_others_cache', JSON.stringify(companyView.others));
           localStorage.setItem('shaha_company_view_branch_totals_cache', JSON.stringify({ date: todayStr, totals: branchTotals }));
           localStorage.setItem('shaha_company_view_manager_totals_cache', JSON.stringify({ date: todayStr, totals: managerTotals }));
+          localStorage.setItem('shaha_company_view_branch_ym_cache', JSON.stringify({ mgr: myMgrKeyNorm, data: otherBranchByYm }));
+          localStorage.setItem('shaha_company_view_mgr_ym_cache', JSON.stringify({ mgr: myMgrKeyNorm, data: otherMgrByYm }));
         } catch(e) {}
       } catch (e) { console.warn('Company collection data not loaded', e); }
     }
 
-    function computeManagerTotalsFromPaidRecords(records, todayDateStr, officersList = []) {
+    function computeManagerTotalsFromPaidRecords(records, todayDateStr, officersList = [], includeRequests = true) {
       const totals = {};
       const addAmt = (rawMgr, rawOff, amt, dateStr) => {
         if (!amt) return;
@@ -20906,10 +21049,12 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       });
 
-      (collectionRequests || []).forEach(q => {
-        if (!q || q.status !== 'APPROVED' || q.type === 'INACTIVE' || q.type === 'ACTIVE') return;
-        addAmt(q.manager, q.caller_name || q.caller, Number(q.amount) || 0, q.date);
-      });
+      if (includeRequests) {
+        (collectionRequests || []).forEach(q => {
+          if (!q || q.status !== 'APPROVED' || q.type === 'INACTIVE' || q.type === 'ACTIVE') return;
+          addAmt(q.manager, q.caller_name || q.caller, Number(q.amount) || 0, q.date);
+        });
+      }
 
       return totals;
     }
@@ -24381,8 +24526,17 @@ var misExpandedManagers = new Set();
     function saveSupabaseConfig() {
       const u = document.getElementById('cfg-supabase-url').value.trim();
       const k = document.getElementById('cfg-supabase-key').value.trim();
-      if (u) localStorage.setItem('supabase_url', u);
-      if (k) localStorage.setItem('supabase_key', k);
+      const defUrl = String(DEFAULT_SUPABASE_URL || '').trim();
+      const defKey = String(DEFAULT_SUPABASE_KEY || '').trim();
+      if (u && k && u === defUrl && k === defKey) {
+        localStorage.removeItem('supabase_url');
+        localStorage.removeItem('supabase_key');
+      } else {
+        if (u) localStorage.setItem('supabase_url', u);
+        if (k) localStorage.setItem('supabase_key', k);
+      }
+      if (defUrl) localStorage.setItem('supabase_default_url_seen', defUrl);
+      try { _paidRecordsTableState = null; } catch (e) {}
       initSupabase();
       closeSupabaseModal();
       showToast('Cloud DB settings updated!', 'success');
@@ -25675,7 +25829,8 @@ var misExpandedManagers = new Set();
       const today = (ep && ep.d) ? ep.d : now.getDate();
       const daysInMonth = workingDaysInMonth(y, m);
       const groups = {};
-      leaderboardOfficers.filter(o => !o.inactive && !isManagerName(o.name) && !isOfficerTombstoned(o)).forEach(o => {
+      const scopedTeamOfficers = (typeof getRoleScopedOfficers === 'function' ? getRoleScopedOfficers() : leaderboardOfficers) || [];
+      scopedTeamOfficers.filter(o => !o.inactive && !isManagerName(o.name) && !isOfficerTombstoned(o)).forEach(o => {
         const key = String(o.manager || 'NO MANAGER').toUpperCase().trim();
         if (!groups[key]) groups[key] = { key, list: [], target: 0, total: 0, today: 0, days: Array(today).fill(0) };
         const g = groups[key];
