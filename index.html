@@ -4487,7 +4487,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261203_170000";
+    const APP_BUILD_ID = "BUILD_20261204_110000";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://qoxotsrnbovprjdaacbk.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'sb_publishable_cKuWSRALJJDDIhzzz-e2Bw_c0XAVR6A';
@@ -4558,8 +4558,486 @@
       }
     } catch(e) {}
 
+    let managerRenameAliases = {};
+    try {
+      const rSaved = localStorage.getItem('shaha_user_rename_aliases_v1');
+      if (rSaved) {
+        const parsed = JSON.parse(rSaved);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          managerRenameAliases = parsed;
+        }
+      }
+    } catch (e) {
+      managerRenameAliases = {};
+    }
+
+    function cleanMgrIdentKey(s) {
+      return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function collectManagerRenameIndex() {
+      const aliasToTarget = new Map();
+      const replacedDefaults = new Set();
+
+      const registerPair = (aliasRaw, targetRaw) => {
+        const cAlias = cleanMgrIdentKey(aliasRaw);
+        const tStr = String(targetRaw || '').trim();
+        if (!cAlias || !tStr || typeof USER_CREDENTIALS === 'undefined') return;
+
+        let resolvedTarget = USER_CREDENTIALS[tStr] ? tStr : null;
+        if (!resolvedTarget) {
+          const cTarget = cleanMgrIdentKey(tStr);
+          for (const k of Object.keys(USER_CREDENTIALS)) {
+            const u = USER_CREDENTIALS[k];
+            if (!u) continue;
+            if (cleanMgrIdentKey(k) === cTarget ||
+                cleanMgrIdentKey(u.username) === cTarget ||
+                cleanMgrIdentKey(u.name) === cTarget ||
+                (Array.isArray(u.renamedFrom) && u.renamedFrom.some(rf => cleanMgrIdentKey(rf) === cTarget))) {
+              resolvedTarget = k;
+              break;
+            }
+          }
+        }
+        if (!resolvedTarget || !USER_CREDENTIALS[resolvedTarget]) return;
+        if (cAlias === cleanMgrIdentKey(resolvedTarget)) return;
+
+        aliasToTarget.set(cAlias, resolvedTarget);
+        if (typeof DEFAULT_INITIAL_CREDENTIALS !== 'undefined') {
+          for (const dk of Object.keys(DEFAULT_INITIAL_CREDENTIALS)) {
+            const du = DEFAULT_INITIAL_CREDENTIALS[dk];
+            if (cleanMgrIdentKey(dk) === cAlias ||
+                (du && (cleanMgrIdentKey(du.name) === cAlias || cleanMgrIdentKey(du.username) === cAlias))) {
+              if (dk.toLowerCase() !== resolvedTarget.toLowerCase()) {
+                replacedDefaults.add(dk.toLowerCase());
+              }
+            }
+          }
+        }
+      };
+
+      if (typeof USER_CREDENTIALS !== 'undefined') {
+        for (const k of Object.keys(USER_CREDENTIALS)) {
+          const u = USER_CREDENTIALS[k];
+          if (!u || !Array.isArray(u.renamedFrom)) continue;
+          u.renamedFrom.forEach(rf => registerPair(rf, k));
+        }
+      }
+      if (managerRenameAliases && typeof managerRenameAliases === 'object') {
+        for (const [aliasRaw, targetRaw] of Object.entries(managerRenameAliases)) {
+          registerPair(aliasRaw, targetRaw);
+        }
+      }
+      return { aliasToTarget, replacedDefaults };
+    }
+
+    function isRenamedManagerAlias(nameOrKey) {
+      if (!nameOrKey || typeof USER_CREDENTIALS === 'undefined') return null;
+      const c = cleanMgrIdentKey(nameOrKey);
+      if (!c) return null;
+      const { aliasToTarget } = collectManagerRenameIndex();
+      const tk = aliasToTarget.get(c);
+      return (tk && USER_CREDENTIALS[tk]) ? tk : null;
+    }
+
+    function resolveActiveRenamedManagerInfo(rawMgrIdent) {
+      if (!rawMgrIdent || typeof USER_CREDENTIALS === 'undefined') return null;
+      const rk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(rawMgrIdent) : null;
+      if (!rk || !USER_CREDENTIALS[rk]) return null;
+      const u = USER_CREDENTIALS[rk];
+      if (String(u.role || 'MANAGER').toUpperCase() !== 'MANAGER') return null;
+      const canonName = String(u.name || u.username || rk).toUpperCase().trim();
+      const rawBranch = String(u.branch || u.agency || '').toUpperCase().trim();
+      const branch = (rawBranch && rawBranch !== 'ALL' && rawBranch !== 'HQ')
+        ? rawBranch
+        : (typeof getBranchForManager === 'function' ? getBranchForManager(canonName) : 'JOGESHWARI');
+      return {
+        key: rk,
+        storageKey: rk.toLowerCase(),
+        name: canonName,
+        branch: branch || 'JOGESHWARI'
+      };
+    }
+
+    function registerManagerRenameAliases(targetKey, aliasesList = []) {
+      if (!targetKey || typeof USER_CREDENTIALS === 'undefined' || !USER_CREDENTIALS[targetKey]) return;
+      const u = USER_CREDENTIALS[targetKey];
+      const existingFrom = Array.isArray(u.renamedFrom) ? u.renamedFrom : [];
+      const combined = new Set();
+      [...existingFrom, ...(Array.isArray(aliasesList) ? aliasesList : [])].forEach(a => {
+        const str = String(a || '').trim();
+        if (!str) return;
+        combined.add(str);
+        const c = cleanMgrIdentKey(str);
+        if (c && c !== cleanMgrIdentKey(targetKey)) {
+          managerRenameAliases[c] = targetKey;
+          managerRenameAliases[str.toLowerCase()] = targetKey;
+        }
+        if (typeof deletedUserKeys !== 'undefined') {
+          deletedUserKeys.delete(str);
+          deletedUserKeys.delete(str.toLowerCase());
+          deletedUserKeys.delete(c);
+          deletedUserKeys.delete(str.toLowerCase().replace(/[^a-z0-9]/g, '_'));
+        }
+      });
+      u.renamedFrom = Array.from(combined);
+      try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+      try {
+        localStorage.setItem('shaha_user_rename_aliases_v1', JSON.stringify(managerRenameAliases));
+        if (typeof deletedUserKeys !== 'undefined') {
+          localStorage.setItem('shaha_deleted_user_keys_v1', JSON.stringify(Array.from(deletedUserKeys)));
+        }
+      } catch (e) {}
+    }
+
+    function detectAndAdoptExistingRenames(cloudPinned = {}, localPinned = {}, cloudUsers = {}, localUsers = {}) {
+      if (typeof USER_CREDENTIALS === 'undefined') return false;
+      let adopted = false;
+
+      // 1. Absorb explicit u.renamedFrom metadata into managerRenameAliases
+      for (const k of Object.keys(USER_CREDENTIALS)) {
+        const u = USER_CREDENTIALS[k];
+        if (u && Array.isArray(u.renamedFrom) && u.renamedFrom.length > 0) {
+          registerManagerRenameAliases(k, u.renamedFrom);
+        }
+      }
+
+      // 2. Auto-adopt legacy aditi -> priya rename made before SYS_USER_RENAME_ALIASES existed
+      const { aliasToTarget } = collectManagerRenameIndex();
+      if (!aliasToTarget.has('aditi') && USER_CREDENTIALS['priya'] &&
+          String(USER_CREDENTIALS['priya'].role || 'MANAGER').toUpperCase() === 'MANAGER') {
+        const hasExplicitAditi = Boolean(
+          (cloudPinned && cloudPinned['aditi'] && Number(cloudPinned['aditi']._updatedAt) > 0) ||
+          (localPinned && localPinned['aditi'] && Number(localPinned['aditi']._updatedAt) > 0) ||
+          (cloudUsers && cloudUsers['aditi'] && Number(cloudUsers['aditi']._updatedAt) > 0) ||
+          (localUsers && localUsers['aditi'] && Number(localUsers['aditi']._updatedAt) > 0)
+        );
+        if (!hasExplicitAditi) {
+          registerManagerRenameAliases('priya', ['aditi', 'ADITI', 'ADITI GAWADE', 'aditi gawade', 'aditigawade']);
+          if (USER_CREDENTIALS['aditi'] && !Number(USER_CREDENTIALS['aditi']._updatedAt)) {
+            delete USER_CREDENTIALS['aditi'];
+          }
+          adopted = true;
+        }
+      }
+
+      // 3. Remove any default account superseded by an active renamed user
+      const { replacedDefaults } = collectManagerRenameIndex();
+      replacedDefaults.forEach(dk => {
+        if (USER_CREDENTIALS[dk] && !Number(USER_CREDENTIALS[dk]._updatedAt)) {
+          delete USER_CREDENTIALS[dk];
+        } else if (USER_CREDENTIALS[dk] && aliasToTarget.has(cleanMgrIdentKey(dk))) {
+          const tgt = aliasToTarget.get(cleanMgrIdentKey(dk));
+          if (tgt && tgt.toLowerCase() !== dk.toLowerCase() && USER_CREDENTIALS[tgt]) {
+            delete USER_CREDENTIALS[dk];
+          }
+        }
+      });
+      try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+      return adopted;
+    }
+
+    function applyManagerRenameCascadeLocal() {
+      if (typeof USER_CREDENTIALS === 'undefined') return false;
+      const { aliasToTarget } = collectManagerRenameIndex();
+      if (aliasToTarget.size === 0) return false;
+
+      let seedChanged = false;
+      let lbChanged = false;
+      let paidChanged = false;
+      let pinsChanged = false;
+      let regChanged = false;
+
+      const rewriteMgr = (rawMgr) => {
+        if (!rawMgr) return null;
+        const info = resolveActiveRenamedManagerInfo(rawMgr);
+        if (!info) return null;
+        const rawUp = String(rawMgr).toUpperCase().trim();
+        const isRenamed = aliasToTarget.has(cleanMgrIdentKey(rawMgr)) || rawUp !== info.name;
+        return isRenamed ? info : null;
+      };
+
+      // 1. SEED_OFFICERS
+      if (typeof SEED_OFFICERS !== 'undefined' && Array.isArray(SEED_OFFICERS)) {
+        SEED_OFFICERS.forEach(s => {
+          if (!s || !s.manager) return;
+          const info = rewriteMgr(s.manager);
+          if (!info) return;
+          if (s.manager !== info.name) { s.manager = info.name; seedChanged = true; }
+          if (info.branch && s.branch !== info.branch) { s.branch = info.branch; seedChanged = true; }
+          if (s.isManagerSelf || String(s.name || '').toUpperCase().includes('(SELF)')) {
+            const newSelfName = `${info.name} (SELF)`;
+            if (s.name !== newSelfName) { s.name = newSelfName; seedChanged = true; }
+          }
+        });
+      }
+
+      // 2. CANONICAL_CALLER_DIRECTORY
+      if (typeof CANONICAL_CALLER_DIRECTORY !== 'undefined' && CANONICAL_CALLER_DIRECTORY) {
+        Object.values(CANONICAL_CALLER_DIRECTORY).forEach(entry => {
+          if (!entry || !entry.manager) return;
+          const info = rewriteMgr(entry.manager);
+          if (!info) return;
+          entry.manager = info.name;
+          if (entry.branch && info.branch) entry.branch = info.branch;
+        });
+      }
+
+      // 3. leaderboardOfficers
+      if (typeof leaderboardOfficers !== 'undefined' && Array.isArray(leaderboardOfficers)) {
+        leaderboardOfficers.forEach(o => {
+          if (!o || !o.manager) return;
+          const info = rewriteMgr(o.manager);
+          if (!info) return;
+          if (o.manager !== info.name) { o.manager = info.name; lbChanged = true; }
+          if (info.branch && o.branch !== info.branch) { o.branch = info.branch; lbChanged = true; }
+          if (o.isManagerSelf || String(o.name || '').toUpperCase().includes('(SELF)')) {
+            const newSelfName = `${info.name} (SELF)`;
+            if (o.name !== newSelfName) { o.name = newSelfName; lbChanged = true; }
+          }
+        });
+        if (lbChanged) {
+          try {
+            const isAdm = (typeof currentRole !== 'undefined') && (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
+            if (isAdm) localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(leaderboardOfficers));
+          } catch (e) {}
+        }
+      }
+
+      // 4. Pinned new callers
+      try {
+        if (typeof readLocalAddedCallerPins === 'function') {
+          const localPins = readLocalAddedCallerPins();
+          if (Array.isArray(localPins)) {
+            localPins.forEach(p => {
+              if (!p || !p.manager) return;
+              const info = rewriteMgr(p.manager);
+              if (!info) return;
+              if (p.manager !== info.name || (info.branch && p.branch !== info.branch)) {
+                p.manager = info.name;
+                if (info.branch) p.branch = info.branch;
+                pinsChanged = true;
+              }
+            });
+            if (pinsChanged) {
+              localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(localPins));
+            }
+          }
+        }
+      } catch (e) {}
+
+      // 5. officerTargetRegistry + hardLocks
+      try {
+        if (typeof officerTargetRegistry !== 'undefined' && officerTargetRegistry && typeof officerTargetRegistry === 'object') {
+          let hardLocks = {};
+          let hardLocksChanged = false;
+          try { hardLocks = JSON.parse(localStorage.getItem('shaha_authoritative_hardlocked_targets_v2') || '{}') || {}; } catch (_) {}
+
+          for (const rk of Object.keys(officerTargetRegistry)) {
+            const item = officerTargetRegistry[rk];
+            if (!item || typeof item !== 'object') continue;
+            const underIdx = rk.indexOf('_');
+            const prefix = underIdx > 0 ? rk.slice(0, underIdx) : '';
+            const callerPart = underIdx >= 0 ? rk.slice(underIdx + 1) : rk;
+            const info = rewriteMgr(item.manager || item.managerKey || (prefix && prefix !== 'all' ? prefix : ''));
+            if (!info) continue;
+
+            if (item.manager !== info.name || item.managerKey !== info.storageKey) {
+              item.manager = info.name;
+              item.managerKey = info.storageKey;
+              regChanged = true;
+            }
+            if (prefix && prefix !== 'all' && prefix !== info.storageKey) {
+              const newRk = `${info.storageKey}_${callerPart}`;
+              const ex = officerTargetRegistry[newRk];
+              const curTs = Number(item.updatedAt) || 0;
+              const exTs = Number(ex && ex.updatedAt) || 0;
+              if (!ex || curTs >= exTs) {
+                officerTargetRegistry[newRk] = Object.assign({}, item);
+              }
+              delete officerTargetRegistry[rk];
+              if (hardLocks[rk] !== undefined) {
+                if (hardLocks[newRk] === undefined) hardLocks[newRk] = hardLocks[rk];
+                delete hardLocks[rk];
+                hardLocksChanged = true;
+              }
+              regChanged = true;
+            }
+          }
+          if (regChanged) {
+            localStorage.setItem('shaha_officer_target_registry_v1', JSON.stringify(officerTargetRegistry));
+          }
+          if (hardLocksChanged) {
+            localStorage.setItem('shaha_authoritative_hardlocked_targets_v2', JSON.stringify(hardLocks));
+          }
+        }
+      } catch (e) {}
+
+      // 6. Paid file records, October records, pinned paid cases, companyView, requests
+      const normalizePaidArr = (arr) => {
+        if (!Array.isArray(arr)) return false;
+        let arrChanged = false;
+        arr.forEach(r => {
+          if (!r) return;
+          const info = rewriteMgr(r.locked_manager || r.manager);
+          if (info) {
+            if (r.manager !== info.name) { r.manager = info.name; arrChanged = true; }
+            if (r.locked_manager && r.locked_manager !== info.name) { r.locked_manager = info.name; arrChanged = true; }
+            if (r.branch && info.branch && r.branch !== info.branch) { r.branch = info.branch; arrChanged = true; }
+          }
+          if (Array.isArray(r.splits)) {
+            r.splits.forEach(sp => {
+              if (!sp || !sp.manager) return;
+              const spInfo = rewriteMgr(sp.manager);
+              if (spInfo && sp.manager !== spInfo.name) { sp.manager = spInfo.name; arrChanged = true; }
+            });
+          }
+        });
+        return arrChanged;
+      };
+
+      if (typeof paidFileRecords !== 'undefined' && normalizePaidArr(paidFileRecords)) {
+        paidChanged = true;
+        try {
+          const isAdm = (typeof currentRole !== 'undefined') && (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
+          if (isAdm) localStorage.setItem('shaha_paid_file_records_admin', JSON.stringify(paidFileRecords));
+        } catch (e) {}
+      }
+      if (typeof octoberPaidFileRecords !== 'undefined') normalizePaidArr(octoberPaidFileRecords);
+      if (typeof companyView !== 'undefined' && companyView) {
+        if (Array.isArray(companyView.others)) {
+          companyView.others.forEach(o => {
+            if (!o || !o.manager) return;
+            const info = rewriteMgr(o.manager);
+            if (info) {
+              o.manager = info.name;
+              if (info.branch) o.branch = info.branch;
+            }
+          });
+        }
+        if (Array.isArray(companyView.allRecordsSummary)) normalizePaidArr(companyView.allRecordsSummary);
+      }
+      try {
+        const pinnedPaidRaw = localStorage.getItem('shaha_pinned_paid_cases_v1');
+        if (pinnedPaidRaw) {
+          const pinnedPaid = JSON.parse(pinnedPaidRaw);
+          if (normalizePaidArr(pinnedPaid)) {
+            localStorage.setItem('shaha_pinned_paid_cases_v1', JSON.stringify(pinnedPaid));
+          }
+        }
+      } catch (e) {}
+
+      if (typeof collectionRequests !== 'undefined' && Array.isArray(collectionRequests)) {
+        collectionRequests.forEach(q => {
+          if (!q || !q.manager) return;
+          const info = rewriteMgr(q.manager);
+          if (info) q.manager = info.name;
+        });
+      }
+
+      // 7. Assigned targets & today projections
+      if (typeof normalizeManagerAssignedTargets === 'function') normalizeManagerAssignedTargets();
+      try {
+        if (typeof todayManagerProjections !== 'undefined' && todayManagerProjections && typeof mergeTodayProjectionPayload === 'function') {
+          const nextProj = {};
+          if (mergeTodayProjectionPayload(nextProj, todayManagerProjections)) {
+            todayManagerProjections = nextProj;
+            Object.values(todayManagerProjections).forEach(dMap => {
+              if (!dMap || typeof dMap !== 'object') return;
+              for (const [mk, item] of Object.entries(dMap)) {
+                if (item && typeof item === 'object') item.manager = mk;
+              }
+            });
+            localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
+          }
+        }
+      } catch (e) {}
+
+      // 8. Re-key SDLM_DAILY_DATA if already built
+      try {
+        if (typeof SDLM_DAILY_DATA !== 'undefined' && SDLM_DAILY_DATA && typeof SDLM_DAILY_DATA === 'object') {
+          Object.values(SDLM_DAILY_DATA).forEach(entry => {
+            if (!entry || typeof entry !== 'object') return;
+            if (entry.managers && typeof entry.managers === 'object') {
+              for (const [mk, mv] of Object.entries(entry.managers)) {
+                const info = rewriteMgr(mk);
+                if (info && info.name !== mk) {
+                  if (!entry.managers[info.name]) entry.managers[info.name] = mv;
+                  delete entry.managers[mk];
+                }
+              }
+            }
+            if (entry.callers && typeof entry.callers === 'object') {
+              Object.values(entry.callers).forEach(cv => {
+                if (!cv || !cv.manager) return;
+                const info = rewriteMgr(cv.manager);
+                if (info) cv.manager = info.name;
+              });
+            }
+          });
+        }
+      } catch (e) {}
+
+      // 9. Migrate stale per-manager localStorage partitions to new storage key
+      try {
+        for (const [oldAlias, tKey] of aliasToTarget.entries()) {
+          const u = USER_CREDENTIALS[tKey];
+          if (!u) continue;
+          const newStorageKey = tKey.toLowerCase();
+          [oldAlias, String(oldAlias).replace(/[^a-z0-9]/g, '_')].forEach(ok => {
+            if (!ok || ok === newStorageKey) return;
+            ['shaha_leaderboard_mis_v2_', 'shaha_paid_file_records_'].forEach(prefix => {
+              const oldData = localStorage.getItem(prefix + ok);
+              if (oldData) {
+                if (!localStorage.getItem(prefix + newStorageKey)) {
+                  localStorage.setItem(prefix + newStorageKey, oldData);
+                }
+                localStorage.removeItem(prefix + ok);
+              }
+            });
+          });
+        }
+      } catch (e) {}
+
+      try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+      return seedChanged || lbChanged || paidChanged || pinsChanged || regChanged;
+    }
+
+    function getManagerPartitionRefsForQuery(prefix, mgrIdent) {
+      const refs = new Set();
+      const baseMk = (typeof getManagerStorageKey === 'function')
+        ? getManagerStorageKey(mgrIdent)
+        : String(mgrIdent || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+      if (baseMk) {
+        refs.add(prefix + baseMk);
+        if (baseMk.includes('_')) refs.add(prefix + baseMk.replace(/_/g, ''));
+      }
+      const rk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(mgrIdent) : baseMk;
+      if (rk && typeof USER_CREDENTIALS !== 'undefined' && USER_CREDENTIALS[rk]) {
+        refs.add(prefix + rk.toLowerCase());
+        const rf = Array.isArray(USER_CREDENTIALS[rk].renamedFrom) ? USER_CREDENTIALS[rk].renamedFrom : [];
+        rf.forEach(a => {
+          const us = String(a || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '_');
+          const cl = String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (us) refs.add(prefix + us);
+          if (cl) refs.add(prefix + cl);
+        });
+      }
+      return Array.from(refs);
+    }
+
     function isUserDeleted(nameOrKey) {
       if (!nameOrKey) return false;
+      if (typeof isRenamedManagerAlias === 'function') {
+        const renamedTarget = isRenamedManagerAlias(nameOrKey);
+        if (renamedTarget) {
+          const rkRaw = String(nameOrKey).toLowerCase().trim();
+          if (renamedTarget.toLowerCase() !== rkRaw) {
+            return isUserDeleted(renamedTarget);
+          }
+          return false;
+        }
+      }
       const raw = String(nameOrKey).toLowerCase().trim();
       if (!raw) return false;
       const clean = raw.replace(/[^a-z0-9]/g, '');
@@ -5126,6 +5604,10 @@
 
         let mgr = String(r.manager || '').trim().toUpperCase();
         if (mgr === 'ANURADHA') mgr = 'SUBHASHREE';
+        if (typeof canonicalizeManagerTargetName === 'function') {
+          const canonM = canonicalizeManagerTargetName(mgr);
+          if (canonM) mgr = canonM;
+        }
         let caller = normalizeCreditTraingleName(String(r.officer || '').trim().toUpperCase());
         if (['AMBIKA', 'GOPAL', 'VENU'].some(k => caller.includes(k))) {
           mgr = 'SUBHASHREE';
@@ -5145,7 +5627,7 @@
           dm.callers[caller].cases += caseDelta;
         }
 
-        const branch = BRANCH_MAP[mgr] || (typeof getBranchForManager === 'function' ? getBranchForManager(mgr || caller) : 'JOGESHWARI');
+        const branch = (typeof getBranchForManager === 'function' ? getBranchForManager(mgr || caller) : '') || BRANCH_MAP[mgr] || 'JOGESHWARI';
         if (!dm.branches[branch]) dm.branches[branch] = { amount: 0, total: 0, cases: 0 };
         dm.branches[branch].amount += amt;
         dm.branches[branch].total += amt;
@@ -6980,19 +7462,21 @@ const CANONICAL_CALLER_DIRECTORY = {
           const oNoDot = oRaw.replace(/\(\s*SELF\s*\)/ig, '').replace(/\./g, '').replace(/\s+/g, ' ').trim();
           return oRaw === raw || oNoDot === cleanNoDot;
         });
-        if (liveHit && liveHit.manager) return liveHit.manager;
+        if (liveHit && liveHit.manager) return (typeof canonicalizeManagerTargetName === 'function' ? canonicalizeManagerTargetName(liveHit.manager) : liveHit.manager) || liveHit.manager;
       }
+
+      const normMgrOut = m => (m && typeof canonicalizeManagerTargetName === 'function') ? (canonicalizeManagerTargetName(m) || m) : (m || '');
 
       // 1. Direct or dot-stripped lookup in CANONICAL_CALLER_DIRECTORY
       if (typeof CANONICAL_CALLER_DIRECTORY !== 'undefined') {
-        if (CANONICAL_CALLER_DIRECTORY[raw] && CANONICAL_CALLER_DIRECTORY[raw].manager) return CANONICAL_CALLER_DIRECTORY[raw].manager;
-        if (CANONICAL_CALLER_DIRECTORY[cleanName] && CANONICAL_CALLER_DIRECTORY[cleanName].manager) return CANONICAL_CALLER_DIRECTORY[cleanName].manager;
-        if (CANONICAL_CALLER_DIRECTORY[cleanNoDot] && CANONICAL_CALLER_DIRECTORY[cleanNoDot].manager) return CANONICAL_CALLER_DIRECTORY[cleanNoDot].manager;
+        if (CANONICAL_CALLER_DIRECTORY[raw] && CANONICAL_CALLER_DIRECTORY[raw].manager) return normMgrOut(CANONICAL_CALLER_DIRECTORY[raw].manager);
+        if (CANONICAL_CALLER_DIRECTORY[cleanName] && CANONICAL_CALLER_DIRECTORY[cleanName].manager) return normMgrOut(CANONICAL_CALLER_DIRECTORY[cleanName].manager);
+        if (CANONICAL_CALLER_DIRECTORY[cleanNoDot] && CANONICAL_CALLER_DIRECTORY[cleanNoDot].manager) return normMgrOut(CANONICAL_CALLER_DIRECTORY[cleanNoDot].manager);
         for (const [k, v] of Object.entries(CANONICAL_CALLER_DIRECTORY)) {
           const kClean = k.replace(/\./g, '').replace(/\s+/g, ' ').trim();
-          if (kClean === cleanNoDot && v && v.manager) return v.manager;
+          if (kClean === cleanNoDot && v && v.manager) return normMgrOut(v.manager);
           if (v && v.aliases && Array.isArray(v.aliases)) {
-            if (v.aliases.some(a => a.replace(/\./g, '').replace(/\s+/g, ' ').trim() === cleanNoDot) && v.manager) return v.manager;
+            if (v.aliases.some(a => a.replace(/\./g, '').replace(/\s+/g, ' ').trim() === cleanNoDot) && v.manager) return normMgrOut(v.manager);
           }
         }
       }
@@ -7009,16 +7493,16 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
           return false;
         });
-        if (found && found.manager) return found.manager;
+        if (found && found.manager) return normMgrOut(found.manager);
       }
 
       // 3. Check parentheses in name (e.g. "PRANALI .R (ADITI GAWADE)")
       if (raw.includes('(') && raw.includes(')')) {
         const inside = raw.substring(raw.indexOf('(') + 1, raw.lastIndexOf(')')).trim();
-        if (inside && typeof isManagerActive === 'function' && isManagerActive(inside)) return inside;
+        if (inside && typeof isManagerActive === 'function' && isManagerActive(inside)) return normMgrOut(inside);
       }
 
-      return fallbackMgr || '';
+      return fallbackMgr ? normMgrOut(fallbackMgr) : '';
     }
 
     function isCallerBelongingToManager(callerObjOrName, targetMgr) {
@@ -7250,21 +7734,26 @@ const CANONICAL_CALLER_DIRECTORY = {
       const roleUpper = String(currentRole || 'MANAGER').toUpperCase();
       const isGlobalRole = (roleUpper === 'ADMIN' || roleUpper === 'MANAGEMENT' || roleUpper === 'BACKEND');
 
-      // Collect all managers (strictly role === 'MANAGER')
+      // Collect all managers (strictly role === 'MANAGER', canonicalized across renames)
       const mgrs = new Set();
       for (const k in USER_CREDENTIALS) {
         if (isUserDeleted(k)) continue;
         const u = USER_CREDENTIALS[k];
-        if (isUserDeleted(u.name) || isUserDeleted(u.username)) continue;
+        if (!u || isUserDeleted(u.name) || isUserDeleted(u.username)) continue;
         const r = (u.role || 'MANAGER').toUpperCase();
         if (r === 'MANAGER' && u.name) {
-          mgrs.add(u.name);
+          mgrs.add(String(u.name).toUpperCase().trim());
         }
       }
       if (Array.isArray(SEED_OFFICERS)) {
         SEED_OFFICERS.forEach(s => {
-          if (s.manager && !isUserDeleted(s.manager) && !isManagerName(s.manager)) {
-            mgrs.add(s.manager);
+          if (s.manager && !isUserDeleted(s.manager)) {
+            const cm = (typeof canonicalizeManagerTargetName === 'function')
+              ? canonicalizeManagerTargetName(s.manager)
+              : String(s.manager).toUpperCase().trim();
+            if (cm && !NON_MANAGER_TARGET_NAMES.has(cm) && !isUserDeleted(cm)) {
+              mgrs.add(cm);
+            }
           }
         });
       }
@@ -8207,11 +8696,16 @@ const CANONICAL_CALLER_DIRECTORY = {
       let hasCloudPinRow = false;
 
       if (supabaseClient) {
-        const [credRes, pinRes, delRes] = await Promise.all([
+        const [credRes, pinRes, delRes, aliasRes] = await Promise.all([
           fetchLatestCloudJsonRow('SYS_PORTAL_CREDENTIALS', {}),
           fetchLatestCloudJsonRow('SYS_PINNED_PORTAL_USERS', {}),
-          fetchLatestCloudJsonRow('SYS_DELETED_USER_KEYS', [])
+          fetchLatestCloudJsonRow('SYS_DELETED_USER_KEYS', []),
+          fetchLatestCloudJsonRow('SYS_USER_RENAME_ALIASES', {})
         ]);
+        if (aliasRes && aliasRes.parsed && typeof aliasRes.parsed === 'object' && !Array.isArray(aliasRes.parsed)) {
+          Object.assign(managerRenameAliases, aliasRes.parsed);
+          try { localStorage.setItem('shaha_user_rename_aliases_v1', JSON.stringify(managerRenameAliases)); } catch (e) {}
+        }
         if (credRes && credRes.parsed && typeof credRes.parsed === 'object') {
           cloudUsers = credRes.parsed;
           hasCloudCredRow = true;
@@ -8259,9 +8753,19 @@ const CANONICAL_CALLER_DIRECTORY = {
       mergeCredentialMaps(merged, localPinned, (k, u) => isExplicitlyDeleted(k, u) || (hasCloudPinRow && !cloudPinned[k] && (Number(u._updatedAt || 0) < Date.now() - 15000)));
       mergeCredentialMaps(merged, cloudPinned, isExplicitlyDeleted);
       USER_CREDENTIALS = merged;
+      const adoptedLegacyRename = (typeof detectAndAdoptExistingRenames === 'function')
+        ? detectAndAdoptExistingRenames(cloudPinned, localPinned, cloudUsers, localUsers)
+        : false;
+      const { replacedDefaults: activeReplacedDefaults } = (typeof collectManagerRenameIndex === 'function')
+        ? collectManagerRenameIndex()
+        : { replacedDefaults: new Set() };
 
-      // GUARANTEE ALL CORE ACCOUNTS ARE ALWAYS INTACT AND HEALTHY
+      // GUARANTEE ALL CORE ACCOUNTS ARE ALWAYS INTACT AND HEALTHY (except defaults replaced via Rename!)
       for (const k in DEFAULT_INITIAL_CREDENTIALS) {
+        if (activeReplacedDefaults.has(String(k).toLowerCase())) {
+          delete USER_CREDENTIALS[k];
+          continue;
+        }
         if (!USER_CREDENTIALS[k]) {
           USER_CREDENTIALS[k] = Object.assign({}, DEFAULT_INITIAL_CREDENTIALS[k]);
         } else {
@@ -8307,9 +8811,17 @@ const CANONICAL_CALLER_DIRECTORY = {
       localStorage.setItem('shaha_custom_credentials_v3', JSON.stringify(USER_CREDENTIALS));
       localStorage.setItem('shaha_pinned_portal_users_v1', JSON.stringify(pinnedSnapshot));
       localStorage.setItem('shaha_deleted_user_keys_v1', JSON.stringify(Array.from(deletedUserKeys)));
+      try { localStorage.setItem('shaha_user_rename_aliases_v1', JSON.stringify(managerRenameAliases)); } catch (e) {}
 
-      // Auto-heal SYS_PORTAL_CREDENTIALS if an older tab overwrote it without a newly pinned user
-      if (supabaseClient && hasCloudCredRow && Object.keys(cloudPinned).some(pk => USER_CREDENTIALS[pk] && !cloudUsers[pk])) {
+      if (typeof applyManagerRenameCascadeLocal === 'function') {
+        applyManagerRenameCascadeLocal();
+      }
+
+      if (supabaseClient && adoptedLegacyRename && typeof currentRole !== 'undefined' && currentRole === 'ADMIN') {
+        upsertCloudSystemJsonRow('SYS_USER_RENAME_ALIASES', JSON.stringify(managerRenameAliases), Object.keys(managerRenameAliases).length).catch(() => {});
+        upsertCloudSystemJsonRow('SYS_PINNED_PORTAL_USERS', JSON.stringify(pinnedSnapshot), Object.keys(pinnedSnapshot).length).catch(() => {});
+        upsertCloudSystemJsonRow('SYS_PORTAL_CREDENTIALS', JSON.stringify(USER_CREDENTIALS), Object.keys(USER_CREDENTIALS).length).catch(() => {});
+      } else if (supabaseClient && hasCloudCredRow && Object.keys(cloudPinned).some(pk => USER_CREDENTIALS[pk] && !cloudUsers[pk])) {
         upsertCloudSystemJsonRow('SYS_PORTAL_CREDENTIALS', JSON.stringify(USER_CREDENTIALS)).catch(() => {});
       }
 
@@ -8346,13 +8858,16 @@ const CANONICAL_CALLER_DIRECTORY = {
           const cloudPinned = (pinRes && pinRes.parsed && typeof pinRes.parsed === 'object' && !Array.isArray(pinRes.parsed)) ? pinRes.parsed : {};
 
           // Clear explicitly removed users from deletedUserKeys? No, keep them in deletedUserKeys; merge cloud custom users not deleted
+          const { replacedDefaults: saveReplacedDefaults } = (typeof collectManagerRenameIndex === 'function')
+            ? collectManagerRenameIndex()
+            : { replacedDefaults: new Set() };
           const isSkipMerge = (k, u) => {
             const kl = String(k || '').toLowerCase().trim();
-            return removedSet.has(kl) || (!DEFAULT_INITIAL_CREDENTIALS[k] && (deletedUserKeys.has(k) || deletedUserKeys.has(kl) || (u && u.name && deletedUserKeys.has(String(u.name).toLowerCase().trim()))));
+            return removedSet.has(kl) || saveReplacedDefaults.has(kl) || (!DEFAULT_INITIAL_CREDENTIALS[k] && (deletedUserKeys.has(k) || deletedUserKeys.has(kl) || (u && u.name && deletedUserKeys.has(String(u.name).toLowerCase().trim()))));
           };
-          // Only pull in cloud custom users we don't already have locally (or strictly newer edits)
           mergeCredentialMaps(USER_CREDENTIALS, cloudCreds, (k, u) => isSkipMerge(k, u) || Boolean(USER_CREDENTIALS[k] && Number(USER_CREDENTIALS[k]._updatedAt || 0) >= Number(u._updatedAt || 0)));
           mergeCredentialMaps(USER_CREDENTIALS, cloudPinned, (k, u) => isSkipMerge(k, u) || Boolean(USER_CREDENTIALS[k] && Number(USER_CREDENTIALS[k]._updatedAt || 0) >= Number(u._updatedAt || 0)));
+          saveReplacedDefaults.forEach(dk => { delete USER_CREDENTIALS[dk]; });
 
           if (delRes && Array.isArray(delRes.parsed)) {
             delRes.parsed.forEach(dk => {
@@ -8379,18 +8894,21 @@ const CANONICAL_CALLER_DIRECTORY = {
       localStorage.setItem('shaha_custom_credentials_v3', JSON.stringify(USER_CREDENTIALS));
       localStorage.setItem('shaha_pinned_portal_users_v1', JSON.stringify(pinnedUsers));
       localStorage.setItem('shaha_deleted_user_keys_v1', JSON.stringify(Array.from(deletedUserKeys)));
+      try { localStorage.setItem('shaha_user_rename_aliases_v1', JSON.stringify(managerRenameAliases)); } catch (e) {}
 
       if (supabaseClient) {
         try {
           [credOk, pinOk, delOk] = await Promise.all([
             upsertCloudSystemJsonRow('SYS_PORTAL_CREDENTIALS', JSON.stringify(USER_CREDENTIALS), Object.keys(USER_CREDENTIALS).length),
             upsertCloudSystemJsonRow('SYS_PINNED_PORTAL_USERS', JSON.stringify(pinnedUsers), Object.keys(pinnedUsers).length),
-            upsertCloudSystemJsonRow('SYS_DELETED_USER_KEYS', JSON.stringify(Array.from(deletedUserKeys)), deletedUserKeys.size)
+            upsertCloudSystemJsonRow('SYS_DELETED_USER_KEYS', JSON.stringify(Array.from(deletedUserKeys)), deletedUserKeys.size),
+            upsertCloudSystemJsonRow('SYS_USER_RENAME_ALIASES', JSON.stringify(managerRenameAliases), Object.keys(managerRenameAliases).length)
           ]);
           if (typeof notifyOtherSystemsLocal === 'function') {
             notifyOtherSystemsLocal('SYS_PORTAL_CREDENTIALS');
             notifyOtherSystemsLocal('SYS_PINNED_PORTAL_USERS');
             notifyOtherSystemsLocal('SYS_DELETED_USER_KEYS');
+            notifyOtherSystemsLocal('SYS_USER_RENAME_ALIASES');
           }
         } catch (e) {
           console.error('Error saving credentials:', e);
@@ -8688,27 +9206,27 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     // --- Manager User Key Resolver ---
     function resolveManagerUserKey(managerIdentifier) {
-      if (!managerIdentifier) return null;
+      if (!managerIdentifier || typeof USER_CREDENTIALS === 'undefined') return null;
       const clean = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const target = clean(managerIdentifier);
+      if (!target) return null;
       if (target === 'anuradha' || target === 'subhashree') {
-        if (typeof USER_CREDENTIALS !== 'undefined' && USER_CREDENTIALS['subhashree']) return 'subhashree';
+        if (USER_CREDENTIALS['subhashree']) return 'subhashree';
       }
-      if (typeof USER_CREDENTIALS !== 'undefined') {
-        for (const k in USER_CREDENTIALS) {
-          const u = USER_CREDENTIALS[k];
-          if (!u) continue;
-          const uKey = clean(k);
-          const uUser = clean(u.username || '');
-          const uName = clean(u.name || '');
-          if (target === uKey || target === uUser || target === uName) return k;
-        }
-        for (const k in USER_CREDENTIALS) {
-          const u = USER_CREDENTIALS[k];
-          if (!u) continue;
-          const uName = clean(u.name || '');
-          if (uName && (target.includes(uName) || uName.includes(target))) return k;
-        }
+      for (const k in USER_CREDENTIALS) {
+        const u = USER_CREDENTIALS[k];
+        if (!u) continue;
+        if (target === clean(k) || target === clean(u.username || '') || target === clean(u.name || '')) return k;
+      }
+      if (typeof isRenamedManagerAlias === 'function') {
+        const renamedKey = isRenamedManagerAlias(managerIdentifier);
+        if (renamedKey) return renamedKey;
+      }
+      for (const k in USER_CREDENTIALS) {
+        const u = USER_CREDENTIALS[k];
+        if (!u) continue;
+        const uName = clean(u.name || '');
+        if (uName && (target.includes(uName) || uName.includes(target))) return k;
       }
       return null;
     }
@@ -8719,14 +9237,8 @@ const CANONICAL_CALLER_DIRECTORY = {
       const clean = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const target = clean(managerIdentifier);
       if ((target === 'anuradha' || target === 'subhashree') && (typeof USER_CREDENTIALS !== 'undefined' && USER_CREDENTIALS['subhashree'])) return 'subhashree';
-      for (const k in USER_CREDENTIALS) {
-        const u = USER_CREDENTIALS[k];
-        const uClean = clean(u.username || k);
-        const nClean = clean(u.name || '');
-        if (target === uClean || target === clean(k) || target === nClean || (nClean && target.includes(nClean)) || (target && nClean.includes(target))) {
-          return k.toLowerCase();
-        }
-      }
+      const rk = resolveManagerUserKey(managerIdentifier);
+      if (rk) return rk.toLowerCase();
       return String(managerIdentifier).toLowerCase().replace(/[^a-z0-9]/g, '_');
     }
 
@@ -9363,8 +9875,10 @@ const CANONICAL_CALLER_DIRECTORY = {
         // Step B: Fetch manager partition AND master partition from Supabase in parallel
         if (supabaseClient && myMgrName && myMgrName !== 'general') {
           try {
-            const queryKeys = [cloudRef];
-            if (cloudRef.includes('_')) queryKeys.push(cloudRef.replace(/_/g, ''));
+            const queryKeys = (typeof getManagerPartitionRefsForQuery === 'function')
+              ? getManagerPartitionRefsForQuery('SYS_PAID_RECORDS_', myDisplayMgr || myMgrName)
+              : [cloudRef];
+            if (!queryKeys.includes(cloudRef)) queryKeys.unshift(cloudRef);
 
             const [partRes, masterRes] = await Promise.all([
               supabaseClient
@@ -9579,6 +10093,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       }
 
+      if (typeof applyManagerRenameCascadeLocal === 'function') applyManagerRenameCascadeLocal();
       if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
       if (currentTab === 'paid-file') renderPaidFileTable();
       populateOfficerDropdowns();
@@ -11412,21 +11927,25 @@ const CANONICAL_CALLER_DIRECTORY = {
         ? allCanonicalManagers
         : allCanonicalManagers.filter(m => isOfficerUnderManager({ manager: m }, myMgrName));
 
-      // Populate filter dropdown
+      // Populate filter dropdown (always rebuild cleanly so renamed managers reflect immediately)
       const selMgr = document.getElementById('ct-filter-manager');
       if (selMgr) {
         if (!isGlobalTargetsView) {
           selMgr.innerHTML = activeManagers.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${escHtml(getBranchForManager(m))})</option>`).join('');
           selMgr.disabled = true;
         } else {
+          const prevRaw = selMgr.disabled ? '' : selMgr.value;
+          const prevCanon = prevRaw && typeof canonicalizeManagerTargetName === 'function' ? canonicalizeManagerTargetName(prevRaw) : prevRaw;
           selMgr.disabled = false;
-          if (selMgr.options.length <= 1) {
-            activeManagers.forEach(m => {
-              const opt = document.createElement('option');
-              opt.value = m;
-              opt.innerText = `${m} (${getBranchForManager(m)})`;
-              selMgr.appendChild(opt);
-            });
+          selMgr.innerHTML = '<option value="">All Managers</option>';
+          activeManagers.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m;
+            opt.innerText = `${m} (${getBranchForManager(m)})`;
+            selMgr.appendChild(opt);
+          });
+          if (prevCanon && activeManagers.includes(prevCanon)) {
+            selMgr.value = prevCanon;
           }
         }
       }
@@ -12117,34 +12636,45 @@ const CANONICAL_CALLER_DIRECTORY = {
         // 2. Overlay Manager's own dedicated cloud partition (contains manager's freshest edits!)
         if (supabaseClient) {
           try {
+            const lbQueryKeys = (typeof getManagerPartitionRefsForQuery === 'function')
+              ? getManagerPartitionRefsForQuery('SYS_LEADERBOARD_MIS_', myDisplayName || myMgrName)
+              : [cloudRef];
+            if (!lbQueryKeys.includes(cloudRef)) lbQueryKeys.unshift(cloudRef);
             const { data: pData } = await supabaseClient
               .from('bank_transactions')
               .select('id,ref_no,narration,updated_at')
-              .eq('ref_no', cloudRef)
+              .in('ref_no', lbQueryKeys)
               .order('updated_at', { ascending: false, nullsFirst: false })
               .order('id', { ascending: false })
-              .limit(1);
+              .limit(10);
 
-            if (pData && pData.length > 0 && pData[0].narration) {
-              const cloudList = JSON.parse(pData[0].narration);
-              if (Array.isArray(cloudList)) {
-                cloudList.filter(o => o && !isOfficerTombstoned(o) && isOfficerUnderManager(o, myDisplayName)).forEach(o => {
-                  const cName = String(o.name || '').toUpperCase().trim();
-                  if (cName) {
-                    const prev = myCallersMap.get(cName);
-                    if (!prev) {
-                      myCallersMap.set(cName, Object.assign({}, o, { name: cName, manager: o.manager || myDisplayName }));
-                    } else {
-                      // Freshest explicit authoritative edit wins between master MIS and manager partition
-                      if (getOfficerFreshnessTs(o) > getOfficerFreshnessTs(prev)) {
-                        myCallersMap.set(cName, Object.assign({}, prev, o, { name: cName, manager: o.manager || myDisplayName }));
-                      } else {
-                        myCallersMap.set(cName, Object.assign({}, o, prev));
+            const seenPartRefs = new Set();
+            if (Array.isArray(pData)) {
+              pData.forEach(pRow => {
+                if (!pRow || !pRow.narration || !pRow.ref_no || seenPartRefs.has(pRow.ref_no)) return;
+                seenPartRefs.add(pRow.ref_no);
+                try {
+                  const cloudList = JSON.parse(pRow.narration);
+                  if (Array.isArray(cloudList)) {
+                    cloudList.filter(o => o && !isOfficerTombstoned(o) && isOfficerUnderManager(o, myDisplayName)).forEach(o => {
+                      const cName = String(o.name || '').toUpperCase().trim();
+                      if (cName) {
+                        const prev = myCallersMap.get(cName);
+                        if (!prev) {
+                          myCallersMap.set(cName, Object.assign({}, o, { name: cName, manager: o.manager || myDisplayName }));
+                        } else {
+                          // Freshest explicit authoritative edit wins between master MIS and manager partition
+                          if (getOfficerFreshnessTs(o) > getOfficerFreshnessTs(prev)) {
+                            myCallersMap.set(cName, Object.assign({}, prev, o, { name: cName, manager: o.manager || myDisplayName }));
+                          } else {
+                            myCallersMap.set(cName, Object.assign({}, o, prev));
+                          }
+                        }
                       }
-                    }
+                    });
                   }
-                });
-              }
+                } catch (_) {}
+              });
             }
           } catch(e) {}
         }
@@ -12225,7 +12755,14 @@ const CANONICAL_CALLER_DIRECTORY = {
 
             // Merge ONLY active manager partitions cleanly, picking strictly newer edits per caller
             try {
-              const activeMgrStorageKeys = new Set(getCanonicalActiveManagers().map(m => `SYS_LEADERBOARD_MIS_${getManagerStorageKey(m.name)}`));
+              const activeMgrStorageKeys = new Set();
+              getCanonicalActiveManagers().forEach(m => {
+                if (typeof getManagerPartitionRefsForQuery === 'function') {
+                  getManagerPartitionRefsForQuery('SYS_LEADERBOARD_MIS_', m.name).forEach(rk => activeMgrStorageKeys.add(rk));
+                } else {
+                  activeMgrStorageKeys.add(`SYS_LEADERBOARD_MIS_${getManagerStorageKey(m.name)}`);
+                }
+              });
               const { data: pRows } = await supabaseClient
                 .from('bank_transactions')
                 .select('ref_no, narration')
@@ -12345,6 +12882,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       applyLockedTargets(leaderboardOfficers);
       window.currentFilteredLeaderboardList = null;
       if (typeof autoMigrateAnuradhaToSubhashree === 'function') autoMigrateAnuradhaToSubhashree();
+      if (typeof applyManagerRenameCascadeLocal === 'function') applyManagerRenameCascadeLocal();
       populateOfficerDropdowns();
       syncLiveCollectionFromPaidFile(false);
       renderLeaderboardMIS();
@@ -13111,8 +13649,9 @@ const CANONICAL_CALLER_DIRECTORY = {
         return managers;
       }
       let mSum = 0, mCasesSum = 0;
-      for (const [mName, ratio] of Object.entries(SDLM_MGR_RATIOS)) {
-        if (mName === 'AMBUJ TRIPATHI' || mName === 'CUSTOMER SERVICE') continue;
+      for (const [rawMName, ratio] of Object.entries(SDLM_MGR_RATIOS)) {
+        if (rawMName === 'AMBUJ TRIPATHI' || rawMName === 'CUSTOMER SERVICE') continue;
+        const mName = (typeof canonicalizeManagerTargetName === 'function') ? (canonicalizeManagerTargetName(rawMName) || rawMName) : rawMName;
         const mAmt = Math.round(totalAmt * ratio);
         const mCases = (ratio > 0 && totalCases > 0) ? Math.max(1, Math.round(totalCases * ratio)) : 0;
         managers[mName] = { amount: mAmt, total: mAmt, cases: mCases };
@@ -13796,21 +14335,29 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       }
 
+      const tgtUserKey = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(canonMgr || cleanMgr) : null;
+      const findSdlmMgrMapEntry = (mgrMap) => {
+        if (!mgrMap || typeof mgrMap !== 'object') return undefined;
+        if (mgrMap[canonMgr] !== undefined) return mgrMap[canonMgr];
+        if (mgrMap[cleanMgr] !== undefined) return mgrMap[cleanMgr];
+        for (const [mk, mv] of Object.entries(mgrMap)) {
+          const mkClean = String(mk).trim().toUpperCase();
+          const mkCanon = (typeof canonicalizeManagerTargetName === 'function') ? canonicalizeManagerTargetName(mkClean) : mkClean;
+          const mkKey = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(mkClean) : null;
+          if (mkClean === canonMgr || mkClean === cleanMgr || mkCanon === canonMgr ||
+              (tgtUserKey && mkKey && tgtUserKey === mkKey) ||
+              (typeof isOfficerMatch === 'function' && isOfficerMatch({ manager: mkClean }, canonMgr))) {
+            return mv;
+          }
+        }
+        return undefined;
+      };
+
       // 1. Direct lookup in entry managers
       const lookupKey = isSingleDayOnly ? (sdlmDateStr + '_SINGLE') : (sdlmDateStr + '_MTD');
       const entry = (SDLM_DAILY_DATA && SDLM_DAILY_DATA[lookupKey]) ? SDLM_DAILY_DATA[lookupKey] : (SDLM_DAILY_DATA ? SDLM_DAILY_DATA[sdlmDateStr] : null);
       if (entry && entry.managers) {
-        let hit = entry.managers[canonMgr] || entry.managers[cleanMgr];
-        if (!hit) {
-          for (const [mk, mv] of Object.entries(entry.managers)) {
-            const mkClean = String(mk).trim().toUpperCase();
-            if (mkClean === canonMgr || mkClean === cleanMgr ||
-                (typeof isOfficerMatch === 'function' && isOfficerMatch({ manager: mkClean }, canonMgr))) {
-              hit = mv;
-              break;
-            }
-          }
-        }
+        const hit = findSdlmMgrMapEntry(entry.managers);
         if (hit) {
           const mAmt = Number(hit.amount !== undefined ? hit.amount : hit.total) || 0;
           const mCases = Number(hit.cases !== undefined ? hit.cases : hit.mtd_cases) || 0;
@@ -13822,34 +14369,32 @@ const CANONICAL_CALLER_DIRECTORY = {
 
       if (isSingleDayOnly) {
         if (day === 19) {
-          const sm = SDLM_SINGLE_DAY_BENCHMARK_19OCT.managers;
-          if (sm[canonMgr]) return { amount: sm[canonMgr].amount, cases: sm[canonMgr].cases };
-          if (sm[cleanMgr]) return { amount: sm[cleanMgr].amount, cases: sm[cleanMgr].cases };
+          const smHit = findSdlmMgrMapEntry(SDLM_SINGLE_DAY_BENCHMARK_19OCT.managers);
+          if (smHit) return { amount: smHit.amount, cases: smHit.cases };
         }
         const sTot = computeSdlmSingleTotalForDate(sdlmDateStr);
         if (sTot <= 0) return { amount: 0, cases: 0 };
         const sCases = (SDLM_OCTOBER_DEFAULT_DAY_CASES[day] !== undefined) ? SDLM_OCTOBER_DEFAULT_DAY_CASES[day] : Math.max(1, Math.round(sTot / 17500));
         const sMgrs = computeAuthoritativeSdlmManagers(sTot, sCases, true);
-        const hit = sMgrs[canonMgr] || sMgrs[cleanMgr];
+        const hit = findSdlmMgrMapEntry(sMgrs);
         if (hit) return { amount: hit.amount, cases: hit.cases };
-        const ratio = SDLM_MGR_RATIOS[canonMgr] || SDLM_MGR_RATIOS[cleanMgr] || 0;
+        const ratio = Number(findSdlmMgrMapEntry(SDLM_MGR_RATIOS)) || 0;
         return { amount: Math.round(sTot * ratio), cases: Math.max(1, Math.round(sCases * ratio)) };
       }
 
       // CUMULATIVE MTD BENCHMARK:
       if (day === 19) {
-        const mm = SDLM_MTD_CUMULATIVE_BENCHMARK_19OCT.managers;
-        if (mm[canonMgr]) return { amount: mm[canonMgr].amount, cases: mm[canonMgr].cases || mm[canonMgr].mtd_cases || 0 };
-        if (mm[cleanMgr]) return { amount: mm[cleanMgr].amount, cases: mm[cleanMgr].cases || mm[cleanMgr].mtd_cases || 0 };
+        const mmHit = findSdlmMgrMapEntry(SDLM_MTD_CUMULATIVE_BENCHMARK_19OCT.managers);
+        if (mmHit) return { amount: mmHit.amount, cases: mmHit.cases || mmHit.mtd_cases || 0 };
       }
 
       const mTot = computeSdlmMtdTotalForDate(sdlmDateStr);
       let mCases = 0;
       for (let k = 1; k <= day; k++) mCases += (SDLM_OCTOBER_DEFAULT_DAY_CASES[k] || 0);
       const mMgrs = computeAuthoritativeSdlmManagers(mTot, mCases, false);
-      const hit = mMgrs[canonMgr] || mMgrs[cleanMgr];
+      const hit = findSdlmMgrMapEntry(mMgrs);
       if (hit) return { amount: hit.amount, cases: hit.cases };
-      const ratio = SDLM_MGR_RATIOS[canonMgr] || SDLM_MGR_RATIOS[cleanMgr] || 0;
+      const ratio = Number(findSdlmMgrMapEntry(SDLM_MGR_RATIOS)) || 0;
       return { amount: Math.round(mTot * ratio), cases: Math.max(1, Math.round(mCases * ratio)) };
     }
 
@@ -17337,7 +17882,10 @@ const CANONICAL_CALLER_DIRECTORY = {
             const bucket = ensurePfBucket(pfKey);
             Object.entries(mgrMapObj || {}).forEach(([rawMgrName, stats]) => {
               if (!stats) return;
-              if (!isGlobalTotalView && !isOfficerUnderManager({ manager: rawMgrName }, myTotalMgrName)) return;
+              const effMgrName = (typeof canonicalizeManagerTargetName === 'function')
+                ? (canonicalizeManagerTargetName(rawMgrName) || rawMgrName)
+                : rawMgrName;
+              if (!isGlobalTotalView && !isOfficerUnderManager({ manager: effMgrName }, myTotalMgrName)) return;
               const amt = Number(stats.total) || 0;
               const td = Number(stats.td) || 0;
               const mtd = Number(stats.mtd !== undefined ? stats.mtd : Math.max(0, amt - td)) || 0;
@@ -17349,11 +17897,11 @@ const CANONICAL_CALLER_DIRECTORY = {
               bucket.today += td;
               bucket.total += amt;
 
-              const mgrContribs = resolvePortfolioManagersForRecord({ officer: '', manager: rawMgrName, locked_manager: rawMgrName, amount: amt }, callersPoolForPf);
+              const mgrContribs = resolvePortfolioManagersForRecord({ officer: '', manager: effMgrName, locked_manager: effMgrName, amount: amt }, callersPoolForPf);
               const info = mgrContribs[0] || {
-                key: String(rawMgrName).toLowerCase().replace(/[^a-z0-9]/g, '_') || 'unassigned',
-                name: String(rawMgrName).toUpperCase().trim() || 'UNASSIGNED',
-                branch: typeof getBranchForManager === 'function' ? getBranchForManager(rawMgrName) : 'JOGESHWARI'
+                key: String(effMgrName).toLowerCase().replace(/[^a-z0-9]/g, '_') || 'unassigned',
+                name: String(effMgrName).toUpperCase().trim() || 'UNASSIGNED',
+                branch: typeof getBranchForManager === 'function' ? getBranchForManager(effMgrName) : 'JOGESHWARI'
               };
               allPortfolioManagers.add(info.key);
               if (!bucket.managersMap[info.key]) {
@@ -19477,19 +20025,37 @@ const CANONICAL_CALLER_DIRECTORY = {
       const cleanAlphaNum = cleanInput.replace(/[^a-z0-9]/g, '');
       if (!cleanInput) return null;
 
-      if (LOGIN_ALIASES[cleanInput]) return LOGIN_ALIASES[cleanInput];
-      if (LOGIN_ALIASES[cleanAlphaNum]) return LOGIN_ALIASES[cleanAlphaNum];
-
+      // 1. Live credentials first (custom / renamed accounts always take precedence)
       const loadedMatch = findCredMatchInMap(USER_CREDENTIALS, cleanInput, cleanAlphaNum);
       if (loadedMatch) return loadedMatch;
 
+      const { replacedDefaults } = (typeof collectManagerRenameIndex === 'function')
+        ? collectManagerRenameIndex()
+        : { replacedDefaults: new Set() };
+
+      // 2. Built-in aliases — never resolve to a replaced/deleted default account
+      const aliasTarget = LOGIN_ALIASES[cleanInput] || LOGIN_ALIASES[cleanAlphaNum];
+      if (aliasTarget && !replacedDefaults.has(String(aliasTarget).toLowerCase()) && !isUserDeleted(aliasTarget)) {
+        if (USER_CREDENTIALS[aliasTarget] || DEFAULT_INITIAL_CREDENTIALS[aliasTarget]) {
+          return aliasTarget;
+        }
+      }
+
+      // 3. Default fallback — skip defaults superseded by a rename
       const defaultMatch = findCredMatchInMap(DEFAULT_INITIAL_CREDENTIALS, cleanInput, cleanAlphaNum);
-      if (defaultMatch) {
+      if (defaultMatch && !replacedDefaults.has(defaultMatch.toLowerCase()) && !isUserDeleted(defaultMatch)) {
         USER_CREDENTIALS[defaultMatch] = Object.assign({}, DEFAULT_INITIAL_CREDENTIALS[defaultMatch]);
         return defaultMatch;
       }
 
-      const allUsers = Object.assign({}, DEFAULT_INITIAL_CREDENTIALS, USER_CREDENTIALS);
+      // 4. Unique first-name fallback across non-replaced accounts
+      const allUsers = {};
+      for (const k in DEFAULT_INITIAL_CREDENTIALS) {
+        if (!replacedDefaults.has(k.toLowerCase()) && !isUserDeleted(k)) allUsers[k] = DEFAULT_INITIAL_CREDENTIALS[k];
+      }
+      for (const k in USER_CREDENTIALS) {
+        allUsers[k] = USER_CREDENTIALS[k];
+      }
       const firstNameHits = Object.keys(allUsers).filter(k => {
         const fn = String(allUsers[k].name || '').toLowerCase().trim().split(' ')[0].replace(/[^a-z0-9]/g, '');
         return fn === cleanAlphaNum || fn === cleanInput;
@@ -19503,6 +20069,12 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     async function verifyAccountPassword(matchedKey, passInput) {
+      const { replacedDefaults } = (typeof collectManagerRenameIndex === 'function')
+        ? collectManagerRenameIndex()
+        : { replacedDefaults: new Set() };
+      if (!USER_CREDENTIALS[matchedKey] && (replacedDefaults.has(String(matchedKey).toLowerCase()) || isUserDeleted(matchedKey))) {
+        return false;
+      }
       const meta = USER_CREDENTIALS[matchedKey] || DEFAULT_INITIAL_CREDENTIALS[matchedKey];
       if (!meta) return false;
       if (!USER_CREDENTIALS[matchedKey]) {
@@ -20639,6 +21211,9 @@ const CANONICAL_CALLER_DIRECTORY = {
           dispMgr = 'SUBHASHREE';
           r.manager = 'SUBHASHREE';
           r.locked_manager = 'SUBHASHREE';
+        } else if (dispMgr && dispMgr !== '-' && typeof canonicalizeManagerTargetName === 'function') {
+          const canonDisp = canonicalizeManagerTargetName(dispMgr);
+          if (canonDisp) dispMgr = canonDisp;
         }
         return `
           <tr class="hover:bg-blue-50/40 transition-colors">
@@ -20839,15 +21414,20 @@ const CANONICAL_CALLER_DIRECTORY = {
       return !!offKey && offKey === resolveManagerUserKey(targetMgr);
     }
 
-    // Map a manager name, username or user key to one user key. Exact match only.
+    // Map a manager name, username, user key, or renamed prior identity to the active user key.
     // A first name alone matches only when exactly one user has that first name.
     function resolveManagerUserKey(name) {
       const clean = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const c = clean(name);
       if (!c || typeof USER_CREDENTIALS === 'undefined') return null;
+      if ((c === 'anuradha' || c === 'subhashree') && USER_CREDENTIALS['subhashree']) return 'subhashree';
       const keys = Object.keys(USER_CREDENTIALS);
       const exact = keys.find(k => { const u = USER_CREDENTIALS[k] || {}; return clean(k) === c || clean(u.name) === c || clean(u.username) === c; });
       if (exact) return exact;
+      if (typeof isRenamedManagerAlias === 'function') {
+        const renamedKey = isRenamedManagerAlias(name);
+        if (renamedKey) return renamedKey;
+      }
       const words = String(name).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/);
       if (words.length !== 1 || words[0].length < 3) return null;
       const byFirst = keys.filter(k => String((USER_CREDENTIALS[k] || {}).name || '').toLowerCase().trim().split(/\s+/)[0] === words[0]);
@@ -21389,6 +21969,10 @@ const CANONICAL_CALLER_DIRECTORY = {
         const mergeOther = o => {
           if (!o || !o.name || isOfficerTombstoned(o) || isManagerName(o.name)) return;
           if (o.manager && isUserDeleted(o.manager)) return;
+          if (o.manager && typeof canonicalizeManagerTargetName === 'function') {
+            const cm = canonicalizeManagerTargetName(o.manager);
+            if (cm) o.manager = cm;
+          }
           if (isOfficerUnderManager(o, myMgrIdent)) return;
           const k = keyOf(o);
           const cName = clean(o.name);
@@ -22195,6 +22779,10 @@ const CANONICAL_CALLER_DIRECTORY = {
       leaderboardOfficers = leaderboardOfficers.filter(o => {
         if (!o || isOfficerTombstoned(o)) return false;
         if (o.manager && isUserDeleted(o.manager)) return false;
+        if (o.manager && typeof canonicalizeManagerTargetName === 'function') {
+          const cm = canonicalizeManagerTargetName(o.manager);
+          if (cm) o.manager = cm;
+        }
         return true;
       });
 
@@ -25064,125 +25652,196 @@ var misExpandedManagers = new Set();
 
       const isNameChanged = cleanNewName.toUpperCase() !== oldName.toUpperCase();
       const isLoginChanged = cleanNewLogin !== userKey;
+      const isBranchChanged = cleanNewBranch !== oldBranch;
+      const canonNewUpper = cleanNewName.toUpperCase();
+      const oldCleanKey = oldLogin.replace(/[^a-z0-9]/g, '_');
+      const oldNameKey = oldName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const oldUserKeyClean = String(userKey || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const oldPartitionKeys = Array.from(new Set([oldCleanKey, oldNameKey, oldUserKeyClean].filter(Boolean)));
+      const newCleanKey = cleanNewLogin.replace(/[^a-z0-9]/g, '_');
 
-      u.name = cleanNewName;
+      const oldTarget = getAssignedManagerTarget(oldName) || getAssignedManagerTarget(oldLogin) || 0;
+
+      u.name = canonNewUpper;
       u.username = cleanNewLogin;
       u.branch = cleanNewBranch;
       u.agency = cleanNewBranch;
       u._updatedAt = Date.now();
-      _lc = null; // the user changed in place: drop the speed cache
+      if (typeof _lc !== 'undefined') _lc = null; // drop cached caller list on rename
 
       if (isLoginChanged) {
         delete USER_CREDENTIALS[userKey];
         USER_CREDENTIALS[cleanNewLogin] = u;
       }
 
-      // CASCADE RENAME: Migrate all callers, targets, paid cases, and partitions
-      if (isNameChanged || isLoginChanged) {
-        // 1. Update callers in memory and localStorage
-        let officersChanged = false;
-        (leaderboardOfficers || []).forEach(off => {
-          if (!off) return;
-          if (isOfficerUnderManager(off, oldName) || isOfficerUnderManager(off, oldLogin) || isOfficerUnderManager(off, userKey)) {
-            off.manager = cleanNewName;
-            officersChanged = true;
-          }
-        });
+      if (typeof registerManagerRenameAliases === 'function') {
+        registerManagerRenameAliases(cleanNewLogin, [userKey, oldLogin, oldName, oldCleanKey, oldNameKey, ...(Array.isArray(u.renamedFrom) ? u.renamedFrom : [])]);
+      }
 
-        // 2. Update pinned callers
-        try {
-          const localPins = readLocalAddedCallerPins();
-          let pinsChanged = false;
-          localPins.forEach(p => {
-            if (p && (isOfficerUnderManager(p, oldName) || isOfficerUnderManager(p, oldLogin) || isOfficerUnderManager(p, userKey))) {
-              p.manager = cleanNewName;
-              pinsChanged = true;
-            }
-          });
-          if (pinsChanged) {
-            localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(localPins));
-            if (typeof syncAddedCallerPinsWithCloud === 'function') {
-              syncAddedCallerPinsWithCloud(true).catch(()=>{});
-            }
-          }
-        } catch(e) {}
-
-        // 3. Update paidFileRecords
-        let paidChanged = false;
-        (paidFileRecords || []).forEach(r => {
-          if (!r) return;
-          if (isRecordOwnedByManager(r, oldName) || isRecordOwnedByManager(r, oldLogin) || isRecordOwnedByManager(r, userKey)) {
-            r.manager = cleanNewName;
-            paidChanged = true;
-          }
-        });
-
-        // 4. Update managerAssignedTargets
-        const oldTarget = getAssignedManagerTarget(oldName);
-        if (oldTarget > 0 && typeof saveManagerAssignedTarget === 'function') {
-          await saveManagerAssignedTarget(cleanNewName, oldTarget, `Renamed from ${oldName}`);
+      // CASCADE RENAME: Migrate all callers, targets, projections, paid cases, and partitions globally
+      if (isNameChanged || isLoginChanged || isBranchChanged) {
+        if (typeof applyManagerRenameCascadeLocal === 'function') {
+          applyManagerRenameCascadeLocal();
         }
 
-        // 5. Migrate LocalStorage dedicated partitions
-        const oldCleanKey = oldLogin.replace(/[^a-z0-9]/g, '_');
-        const newCleanKey = cleanNewLogin.replace(/[^a-z0-9]/g, '_');
-        try {
-          const oldMis = localStorage.getItem(`shaha_leaderboard_mis_v2_${oldCleanKey}`);
-          if (oldMis) {
-            localStorage.setItem(`shaha_leaderboard_mis_v2_${newCleanKey}`, oldMis);
-            localStorage.removeItem(`shaha_leaderboard_mis_v2_${oldCleanKey}`);
-          }
-          const oldPaid = localStorage.getItem(`shaha_paid_file_records_${oldCleanKey}`);
-          if (oldPaid) {
-            localStorage.setItem(`shaha_paid_file_records_${newCleanKey}`, oldPaid);
-            localStorage.removeItem(`shaha_paid_file_records_${oldCleanKey}`);
-          }
-        } catch(e) {}
+        // Remove superseded old managerAssignedTargets keys and persist canonical new target
+        const oldUpper = oldName.toUpperCase().trim();
+        if (isNameChanged && managerAssignedTargets[oldUpper]) {
+          delete managerAssignedTargets[oldUpper];
+        }
+        if (oldTarget > 0 && typeof saveManagerAssignedTarget === 'function') {
+          await saveManagerAssignedTarget(canonNewUpper, oldTarget, `Renamed from ${oldName}`);
+        } else if (typeof normalizeManagerAssignedTargets === 'function') {
+          normalizeManagerAssignedTargets();
+        }
 
-        // 6. Migrate Supabase dedicated partition rows
+        // Push updated pinned callers & target registry
+        if (typeof syncAddedCallerPinsWithCloud === 'function') {
+          try { await syncAddedCallerPinsWithCloud(true); } catch (e) {}
+        }
+        if (typeof syncTargetRegistryWithCloud === 'function') {
+          try { await syncTargetRegistryWithCloud(true); } catch (e) {}
+        }
+
+        // Rewrite & push dedicated LocalStorage + Supabase partitions across all old keys
+        const nowIso = new Date().toISOString();
+        const rewriteLbList = (list) => {
+          if (!Array.isArray(list)) return list;
+          return list.map(o => {
+            if (!o) return o;
+            if (isOfficerUnderManager(o, canonNewUpper) || isOfficerUnderManager(o, oldName) || isOfficerUnderManager(o, oldLogin)) {
+              const updated = Object.assign({}, o, { manager: canonNewUpper, branch: cleanNewBranch });
+              if (updated.isManagerSelf || String(updated.name || '').toUpperCase().includes('(SELF)')) {
+                updated.name = `${canonNewUpper} (SELF)`;
+              }
+              return updated;
+            }
+            return o;
+          });
+        };
+        const rewritePaidList = (list) => {
+          if (!Array.isArray(list)) return list;
+          return list.map(r => {
+            if (!r) return r;
+            const owned = isRecordOwnedByManager(r, canonNewUpper) || isRecordOwnedByManager(r, oldName) || isRecordOwnedByManager(r, oldLogin);
+            if (!owned) return r;
+            const updated = Object.assign({}, r, { manager: canonNewUpper });
+            if (updated.locked_manager) updated.locked_manager = canonNewUpper;
+            if (updated.branch) updated.branch = cleanNewBranch;
+            if (Array.isArray(updated.splits)) {
+              updated.splits = updated.splits.map(sp => {
+                if (!sp) return sp;
+                const spInfo = (typeof resolveActiveRenamedManagerInfo === 'function') ? resolveActiveRenamedManagerInfo(sp.manager) : null;
+                return (spInfo && spInfo.key === cleanNewLogin) ? Object.assign({}, sp, { manager: canonNewUpper }) : sp;
+              });
+            }
+            return updated;
+          });
+        };
+
+        oldPartitionKeys.forEach(ok => {
+          if (ok === newCleanKey) return;
+          try {
+            const oldMis = localStorage.getItem(`shaha_leaderboard_mis_v2_${ok}`);
+            if (oldMis) {
+              const parsed = rewriteLbList(JSON.parse(oldMis));
+              localStorage.setItem(`shaha_leaderboard_mis_v2_${newCleanKey}`, JSON.stringify(parsed));
+              localStorage.removeItem(`shaha_leaderboard_mis_v2_${ok}`);
+            }
+            const oldPaid = localStorage.getItem(`shaha_paid_file_records_${ok}`);
+            if (oldPaid) {
+              const parsed = rewritePaidList(JSON.parse(oldPaid));
+              localStorage.setItem(`shaha_paid_file_records_${newCleanKey}`, JSON.stringify(parsed));
+              localStorage.removeItem(`shaha_paid_file_records_${ok}`);
+            }
+          } catch (e) {}
+        });
+
         if (supabaseClient) {
           try {
-            await supabaseClient
-              .from('bank_transactions')
-              .update({ ref_no: `SYS_LEADERBOARD_MIS_${newCleanKey}`, updated_at: new Date().toISOString() })
-              .eq('ref_no', `SYS_LEADERBOARD_MIS_${oldCleanKey}`);
+            for (const ok of oldPartitionKeys) {
+              const { data: oldLbRows } = await supabaseClient
+                .from('bank_transactions')
+                .select('id, narration')
+                .eq('ref_no', `SYS_LEADERBOARD_MIS_${ok}`);
+              if (Array.isArray(oldLbRows)) {
+                for (const row of oldLbRows) {
+                  let nextNar = row.narration;
+                  try { nextNar = JSON.stringify(rewriteLbList(JSON.parse(row.narration))); } catch (_) {}
+                  await supabaseClient
+                    .from('bank_transactions')
+                    .update({ ref_no: `SYS_LEADERBOARD_MIS_${newCleanKey}`, narration: nextNar, updated_at: nowIso })
+                    .eq('id', row.id);
+                }
+              }
 
-            await supabaseClient
-              .from('bank_transactions')
-              .update({ ref_no: `SYS_PAID_RECORDS_${newCleanKey}`, updated_at: new Date().toISOString() })
-              .eq('ref_no', `SYS_PAID_RECORDS_${oldCleanKey}`);
+              const { data: oldPaidRows } = await supabaseClient
+                .from('bank_transactions')
+                .select('id, narration')
+                .eq('ref_no', `SYS_PAID_RECORDS_${ok}`);
+              if (Array.isArray(oldPaidRows)) {
+                for (const row of oldPaidRows) {
+                  let nextNar = row.narration;
+                  try { nextNar = JSON.stringify(rewritePaidList(JSON.parse(row.narration))); } catch (_) {}
+                  await supabaseClient
+                    .from('bank_transactions')
+                    .update({ ref_no: `SYS_PAID_RECORDS_${newCleanKey}`, narration: nextNar, updated_at: nowIso })
+                    .eq('id', row.id);
+                }
+              }
+
+              if (ok !== newCleanKey) {
+                await supabaseClient
+                  .from('bank_transactions')
+                  .update({ ref_no: `SYS_TODAY_MANAGER_PROJECTIONS_${newCleanKey}`, updated_at: nowIso })
+                  .eq('ref_no', `SYS_TODAY_MANAGER_PROJECTIONS_${ok}`);
+              }
+            }
+
+            if (typeof todayManagerProjections !== 'undefined') {
+              await upsertCloudSystemJsonRow('SYS_TODAY_MANAGER_PROJECTIONS', JSON.stringify(todayManagerProjections), Object.keys(todayManagerProjections).length);
+            }
 
             if (await isPaidRecordsTableReady()) {
+              for (const ok of oldPartitionKeys) {
+                await supabaseClient
+                  .from('paid_records')
+                  .update({ manager: canonNewUpper, manager_key: newCleanKey })
+                  .eq('manager_key', ok);
+              }
               await supabaseClient
                 .from('paid_records')
-                .update({ manager: cleanNewName, manager_key: newCleanKey })
-                .eq('manager_key', oldCleanKey);
+                .update({ manager: canonNewUpper, manager_key: newCleanKey })
+                .ilike('manager', oldName);
             }
-          } catch(e) {
+          } catch (e) {
             console.warn('Supabase partition migration notice:', e);
           }
         }
 
-        if (officersChanged) {
-          localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(leaderboardOfficers));
-          if (typeof saveLeaderboardToCloud === 'function') await saveLeaderboardToCloud(true);
-        }
-        if (paidChanged) {
-          localStorage.setItem('shaha_paid_file_records_admin', JSON.stringify(paidFileRecords));
-          if (typeof savePaidFileToCloud === 'function') await savePaidFileToCloud();
-        }
+        localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(leaderboardOfficers || []));
+        if (typeof saveLeaderboardToCloud === 'function') await saveLeaderboardToCloud(true);
+        localStorage.setItem('shaha_paid_file_records_admin', JSON.stringify(paidFileRecords || []));
+        if (typeof savePaidFileToCloud === 'function') await savePaidFileToCloud();
       }
 
-      await saveCredentialsToCloud(isLoginChanged ? [userKey] : []);
-      renderUserManagerTable();
+      // Note: Do NOT tombstone oldKey in deletedUserKeys during Rename — replacedDefaults/managerRenameAliases handle identity!
+      await saveCredentialsToCloud([]);
+      if (typeof renderUserManagerTable === 'function') renderUserManagerTable();
       populateOfficerDropdowns();
+      if (typeof updatePaidOfficerFilterDropdown === 'function') updatePaidOfficerFilterDropdown();
+      if (typeof syncLiveCollectionFromPaidFile === 'function') syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true });
       if (typeof calculateLeaderboard === 'function') calculateLeaderboard();
-      if (typeof renderLeaderboardMIS === 'function') renderLeaderboardMIS();
-      if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
-      if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+      if (typeof renderPortalTabById === 'function') {
+        ['paid-file', 'mis-report', 'today-collection', 'branch-collection', 'manager-collection', 'total-collection', 'sdlm-comparison', 'caller-targets', 'day-graph', 'team-progress', 'dashboard'].forEach(t => renderPortalTabById(t, { skipCloud: true }));
+      } else {
+        if (typeof renderLeaderboardMIS === 'function') renderLeaderboardMIS();
+        if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
+        if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+      }
       if (typeof updateTopKpis === 'function') updateTopKpis();
 
-      showToast(`User '${oldName}' successfully renamed to '${cleanNewName}'! All callers & targets updated.`, 'success');
+      showToast(`User '${oldName}' successfully renamed to '${canonNewUpper}'! All callers, targets & reports updated.`, 'success');
     }
 
     async function deleteUser(userKey) {
@@ -26696,7 +27355,10 @@ var misExpandedManagers = new Set();
       const groups = {};
       const scopedTeamOfficers = (typeof getRoleScopedOfficers === 'function' ? getRoleScopedOfficers() : leaderboardOfficers) || [];
       scopedTeamOfficers.filter(o => !o.inactive && !isManagerName(o.name) && !isOfficerTombstoned(o)).forEach(o => {
-        const key = String(o.manager || 'NO MANAGER').toUpperCase().trim();
+        const rawKey = String(o.manager || 'NO MANAGER').toUpperCase().trim();
+        const key = (rawKey !== 'NO MANAGER' && typeof canonicalizeManagerTargetName === 'function')
+          ? (canonicalizeManagerTargetName(rawKey) || rawKey)
+          : rawKey;
         if (!groups[key]) groups[key] = { key, list: [], target: 0, total: 0, today: 0, days: Array(today).fill(0) };
         const g = groups[key];
         const ser = callerDaySeries(o, y, m, today);
