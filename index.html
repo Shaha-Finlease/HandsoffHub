@@ -361,6 +361,14 @@
       font-size: 13px; color: var(--ink-2); white-space: nowrap;
     }
     .pill svg { width: 15px; height: 15px; color: var(--ink-3); }
+    .tab-date-pill { cursor: text; transition: border-color .15s ease, box-shadow .15s ease; }
+    .tab-date-pill:hover, .tab-date-pill:focus-within { border-color: #3b82f6 !important; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12); }
+    .tab-date-icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+    .tab-date-icon-btn:hover svg { color: #2563eb; }
+    .tab-date-picker-overlay { position: absolute !important; inset: -4px !important; width: calc(100% + 8px) !important; height: calc(100% + 8px) !important; opacity: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; cursor: pointer !important; }
+    .tab-date-picker-overlay::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; opacity: 0; }
+    .tab-date-editable { outline: none; cursor: text; border-radius: 4px; padding: 0 2px; min-width: 78px; display: inline-block; }
+    .tab-date-editable:focus { background: rgba(59, 130, 246, 0.08); }
     .content { padding: 28px 32px 48px; width: 100%; }
 
     /* ===== Page parts ===== */
@@ -406,6 +414,88 @@
       min-width: 38px !important;
       padding: 1px 4px !important;
       font-size: 12px !important;
+    }
+
+    /* Daily MIS Filter Toolbar: Keep all filters on a single horizontal row without clipping */
+    #content-mis-report .mis-filters-row {
+      display: flex !important;
+      flex-wrap: nowrap !important;
+      align-items: center !important;
+      gap: 4px !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      overflow-x: auto !important;
+      scrollbar-width: none;
+    }
+    #content-mis-report .mis-filters-row::-webkit-scrollbar {
+      display: none;
+    }
+    #content-mis-report .mis-filters-row .inline-field {
+      height: 34px !important;
+      padding: 0 6px !important;
+      gap: 4px !important;
+      font-size: 11.5px !important;
+      white-space: nowrap !important;
+      flex-shrink: 0 !important;
+      min-width: 0 !important;
+    }
+    #content-mis-report .mis-filters-row .inline-field svg {
+      width: 13px !important;
+      height: 13px !important;
+      flex-shrink: 0 !important;
+    }
+    #content-mis-report .mis-filters-row .inline-field input,
+    #content-mis-report .mis-filters-row .inline-field select {
+      height: 28px !important;
+      padding: 0 2px !important;
+      font-size: 11.5px !important;
+      min-width: 0 !important;
+    }
+    #content-mis-report #mis-tab-month-select {
+      max-width: 162px !important;
+      text-overflow: ellipsis;
+    }
+    #content-mis-report #leaderboard-period-input {
+      width: 78px !important;
+      text-align: center;
+    }
+    #content-mis-report #mis-filter-search {
+      width: 96px !important;
+      padding: 0 5px !important;
+    }
+    #content-mis-report #mis-filter-manager {
+      width: 104px !important;
+      max-width: 104px !important;
+      text-overflow: ellipsis;
+    }
+    #content-mis-report #mis-status-filter {
+      width: 96px !important;
+      max-width: 96px !important;
+      text-overflow: ellipsis;
+    }
+    #content-mis-report .mis-actions-row {
+      display: flex !important;
+      flex-wrap: nowrap !important;
+      align-items: center !important;
+      gap: 6px !important;
+      width: 100% !important;
+      overflow-x: auto !important;
+      scrollbar-width: none;
+    }
+    #content-mis-report .mis-actions-row::-webkit-scrollbar {
+      display: none;
+    }
+    #content-mis-report .mis-actions-row .btn {
+      height: 34px !important;
+      padding: 0 11px !important;
+      font-size: 12px !important;
+      gap: 5px !important;
+      white-space: nowrap !important;
+      flex-shrink: 0 !important;
+    }
+    #content-mis-report .mis-actions-row .btn svg {
+      width: 14px !important;
+      height: 14px !important;
     }
 
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -1714,8 +1804,12 @@
         <div id="content-today-collection" class="space-y-6">
           <div class="page-head">
             <div>
-              <div class="flex items-center gap-2 mb-1">
-                <span id="today-tab-date-badge" class="text-xs font-mono" style="color: var(--ink-3);">--</span>
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="tab-date-icon-btn" title="Pick Today's Collection date from calendar" style="color: var(--ink-3);">
+                  <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                  <input type="date" id="today-tab-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Today date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('today-collection', this.value)">
+                </span>
+                <span id="today-tab-date-badge" class="text-xs font-mono tab-date-editable" style="color: var(--ink-3);" contenteditable="true" spellcheck="false" role="textbox" aria-label="Today date" title="Click to edit date (DD-Mon-YYYY) or click calendar icon" onkeydown="handleTabDateKeyDown(event, 'today-collection', this)" oninput="handleTabTypingDateInput('today-collection', this)" onblur="handleTabDateBlur('today-collection', this)" onpaste="handleTabDatePaste(event, 'today-collection', this)">--</span>
               </div>
               <h1 class="text-2xl font-bold tracking-tight" style="color: var(--ink);">Today's Collection</h1>
               <p class="text-xs mt-1" style="color: var(--ink-3);">Strictly today's live collection summary and top 5 callers.</p>
@@ -1916,8 +2010,12 @@
         <div id="content-total-collection" class="hidden space-y-5">
           <div class="page-head">
             <div>
-              <div class="flex items-center gap-2 mb-1">
-                <span id="total-tab-period-badge" class="text-xs font-mono" style="color: var(--ink-3);">--</span>
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="tab-date-icon-btn" title="Pick Overall Summary date from calendar" style="color: var(--ink-3);">
+                  <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                  <input type="date" id="total-tab-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Overall Summary date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('total-collection', this.value)">
+                </span>
+                <span id="total-tab-period-badge" class="text-xs font-mono tab-date-editable" style="color: var(--ink-3);" contenteditable="true" spellcheck="false" role="textbox" aria-label="Overall Summary date" title="Click to edit date (DD-Mon-YYYY) or click calendar icon" onkeydown="handleTabDateKeyDown(event, 'total-collection', this)" oninput="handleTabTypingDateInput('total-collection', this)" onblur="handleTabDateBlur('total-collection', this)" onpaste="handleTabDatePaste(event, 'total-collection', this)">--</span>
               </div>
               <h1 class="text-2xl font-bold tracking-tight" style="color: var(--ink);">Overall Summary</h1>
               <p class="text-xs mt-1" style="color: var(--ink-3);">Overall 1–31 totals, Top 3 achievers, portfolio-wise, and bank-wise performance breakdown.</p>
@@ -2100,20 +2198,30 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="inline-field" title="Report date. It rolls over to the next date at 12:00 AM.">
-                <i data-lucide="calendar"></i>Date
-                <input type="text" id="leaderboard-period-input" value="--" onchange="setGlobalAppDate(this.value, 'leaderboard')" oninput="setGlobalAppDate(this.value, 'leaderboard')" class="w-28 num">
+          <div class="flex flex-col gap-2.5 mb-4">
+            <div class="mis-filters-row">
+              <label class="inline-field whitespace-nowrap" title="Select Month for Daily MIS">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="mis-tab-month-select" onchange="handleTabMonthChange('mis-report')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
+              <label class="inline-field" title="Report date. Click calendar icon or type DD-Mon-YYYY.">
+                <span class="tab-date-icon-btn" title="Pick Daily MIS date from calendar">
+                  <i data-lucide="calendar"></i>
+                  <input type="date" id="mis-summary-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Daily MIS date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('mis-report', this.value)">
+                </span>Date
+                <input type="text" id="leaderboard-period-input" value="--" onchange="handleTabDateInputChange('mis-report', this.value)" oninput="handleTabTypingDateInput('mis-report', this)" onblur="handleTabDateBlur('mis-report', this)" class="w-24 num">
               </label>
               <div class="inline-field font-medium text-slate-700" title="Auto-calculated Remaining DRR Working Days">
                 <i data-lucide="calculator" class="w-3.5 h-3.5 text-amber-600"></i>DRR Days:
-                <span id="mis-drr-days-badge" class="chip text-[11px] num font-bold ml-1 text-slate-800 bg-amber-50 border border-amber-200">--d</span>
+                <span id="mis-drr-days-badge" class="chip text-[11px] num font-bold ml-0.5 text-slate-800 bg-amber-50 border border-amber-200">--d</span>
               </div>
               <button type="button" id="btn-mis-holiday-list" onclick="openHolidayManagerModal()" class="admin-only-holiday-btn inline-field hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer" title="Manage Monthly Holiday Dates List (Admin Only)">
                 <i data-lucide="calendar-off"></i>Holiday List
               </button>
-              <label class="inline-field"><i data-lucide="search"></i>Search <input type="text" id="mis-filter-search" oninput="debouncedMisSearch()" placeholder="Search caller..." class="w-32 text-xs font-semibold px-2 py-0.5 rounded bg-white border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-600"></label><label id="mis-mgr-filter-wrap" class="admin-only-filter inline-field">
+              <label class="inline-field" title="Search callers or managers"><i data-lucide="search"></i><input type="text" id="mis-filter-search" oninput="debouncedMisSearch()" placeholder="Search caller..." class="w-24 text-xs font-semibold px-2 py-0.5 rounded bg-white border border-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-600"></label>
+              <label id="mis-mgr-filter-wrap" class="admin-only-filter inline-field">
                 <i data-lucide="user-check"></i>Manager
                 <select id="mis-filter-manager" onchange="renderLeaderboardMIS()">
                   <option value="">All Managers</option>
@@ -2128,7 +2236,7 @@
                 </select>
               </label>
             </div>
-            <div class="actions">
+            <div class="actions mis-actions-row">
               <button onclick="openQuickEditModal()" class="btn"><i data-lucide="pencil-line"></i>Edit targets &amp; HR</button>
               <button onclick="openRequestsModal()" class="btn" title="Collection change requests"><i data-lucide="inbox"></i>Requests<span id="requests-count" class="chip chip-accent" hidden>0</span></button>
               <button onclick="openAddOfficerModal()" class="btn"><i data-lucide="user-plus"></i>Add officer</button>
@@ -2274,7 +2382,19 @@
               <p>Target, live collection, balance and achieved % for each branch.</p>
             </div>
             <div class="actions">
-              <span class="pill"><i data-lucide="calendar"></i><span id="branch-summary-date" class="num">--</span></span>
+              <label class="inline-field whitespace-nowrap" title="Select Month for Branch wise">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="branch-tab-month-select" onchange="handleTabMonthChange('branch-collection')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
+              <span class="pill tab-date-pill relative" title="Type a date (DD-Mon-YYYY) or click calendar icon">
+                <span class="tab-date-icon-btn" title="Pick Branch wise date from calendar">
+                  <i data-lucide="calendar"></i>
+                  <input type="date" id="branch-summary-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Branch wise date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('branch-collection', this.value)">
+                </span>
+                <span id="branch-summary-date" class="num tab-date-editable" contenteditable="true" spellcheck="false" role="textbox" aria-label="Branch wise date" onkeydown="handleTabDateKeyDown(event, 'branch-collection', this)" oninput="handleTabTypingDateInput('branch-collection', this)" onblur="handleTabDateBlur('branch-collection', this)" onpaste="handleTabDatePaste(event, 'branch-collection', this)">--</span>
+              </span>
               <button onclick="exportBranchCollectionExcel()" class="btn"><i data-lucide="download"></i>Export .xlsx</button>
               <button onclick="captureBranchTableImage()" class="btn btn-primary"><i data-lucide="send"></i>Share on WhatsApp</button>
             </div>
@@ -2321,9 +2441,21 @@
               </div>
             </div>
             <div class="actions">
-              <!-- Left info badges: Date & DRR -->
+              <!-- Left info badges: Month, Date & DRR -->
               <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="pill text-xs py-1 px-2.5 h-8 gap-1.5 whitespace-nowrap"><i data-lucide="calendar" class="w-3.5 h-3.5"></i><span id="mgr-summary-date" class="num font-semibold">--</span></span>
+                <label class="inline-field whitespace-nowrap !h-8" title="Select Month for Manager wise">
+                  <span class="font-bold text-blue-700 shrink-0">Month</span>
+                  <select id="manager-tab-month-select" onchange="handleTabMonthChange('manager-collection')" class="font-bold text-blue-800 cursor-pointer">
+                    <option value="CURRENT" selected>Current Month (Active)</option>
+                  </select>
+                </label>
+                <span class="pill tab-date-pill text-xs py-1 px-2.5 h-8 gap-1.5 whitespace-nowrap relative" title="Type a date (DD-Mon-YYYY) or click calendar icon">
+                  <span class="tab-date-icon-btn" title="Pick Manager wise date from calendar">
+                    <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                    <input type="date" id="mgr-summary-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Manager wise date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('manager-collection', this.value)">
+                  </span>
+                  <span id="mgr-summary-date" class="num font-semibold tab-date-editable" contenteditable="true" spellcheck="false" role="textbox" aria-label="Manager wise date" onkeydown="handleTabDateKeyDown(event, 'manager-collection', this)" oninput="handleTabTypingDateInput('manager-collection', this)" onblur="handleTabDateBlur('manager-collection', this)" onpaste="handleTabDatePaste(event, 'manager-collection', this)">--</span>
+                </span>
                 <!-- DRR Manual / Auto Settings (Working Days & Total Holidays) -->
                 <div class="inline-flex items-center gap-1.5 px-2 py-0.5 h-8 rounded-lg border border-slate-200 bg-white shadow-2xs text-xs whitespace-nowrap" title="DRR Calculation Controls: Set Working Days & Holidays manually or use Auto">
                   <span class="inline-flex items-center gap-1 font-bold text-slate-700">
@@ -2441,9 +2573,18 @@
               <p class="text-xs mt-1" style="color: var(--ink-3);">Real-time comparison between Today collection and same day last month (single day benchmark) across branches and managers.</p>
             </div>
             <div class="actions flex flex-wrap items-center gap-2">
-              <label class="inline-field" title="Select date to compare">
-                <i data-lucide="calendar"></i>Today:
-                <input type="text" id="sdlm-comp-today-date-input" value="19-Nov-2026" onchange="setGlobalAppDate(this.value, 'sdlm-comp')" oninput="setGlobalAppDate(this.value, 'sdlm-comp')" class="w-28 num font-bold text-center">
+              <label class="inline-field whitespace-nowrap" title="Select Month for SDLM Comparison">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="sdlm-tab-month-select" onchange="handleTabMonthChange('sdlm-comparison')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
+              <label class="inline-field" title="Select date to compare (click calendar icon or type DD-Mon-YYYY)">
+                <span class="tab-date-icon-btn" title="Pick SDLM Comparison date from calendar">
+                  <i data-lucide="calendar"></i>
+                  <input type="date" id="sdlm-summary-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick SDLM Comparison date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('sdlm-comparison', this.value)">
+                </span>Today:
+                <input type="text" id="sdlm-comp-today-date-input" value="19-Nov-2026" onchange="handleTabDateInputChange('sdlm-comparison', this.value)" oninput="handleTabTypingDateInput('sdlm-comparison', this)" onblur="handleTabDateBlur('sdlm-comparison', this)" class="w-28 num font-bold text-center">
               </label>
               
               <button onclick="handleAppRefresh()" class="btn" title="Refresh Live Data">
@@ -2664,13 +2805,23 @@
         <div id="content-caller-targets" class="hidden space-y-6">
           <div class="page-head">
             <div>
-              <div class="flex items-center gap-2 mb-1">
-                <span id="caller-targets-date-badge" class="text-xs font-mono" style="color: var(--ink-3);">--</span>
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="tab-date-icon-btn" title="Pick Manager & Caller Targets date from calendar" style="color: var(--ink-3);">
+                  <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                  <input type="date" id="caller-targets-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Manager & Caller Targets date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('caller-targets', this.value)">
+                </span>
+                <span id="caller-targets-date-badge" class="text-xs font-mono tab-date-editable" style="color: var(--ink-3);" contenteditable="true" spellcheck="false" role="textbox" aria-label="Manager & Caller Targets date" title="Click to edit date (DD-Mon-YYYY) or click calendar icon" onkeydown="handleTabDateKeyDown(event, 'caller-targets', this)" oninput="handleTabTypingDateInput('caller-targets', this)" onblur="handleTabDateBlur('caller-targets', this)" onpaste="handleTabDatePaste(event, 'caller-targets', this)">--</span>
               </div>
               <h1 class="text-2xl font-bold tracking-tight" style="color: var(--ink);">Manager &amp; Caller-Wise Targets</h1>
               <p class="text-xs mt-1" style="color: var(--ink-3);">Individual caller targets organized by manager. Caller targets are tracked separately and do not alter overall company summary targets.</p>
             </div>
             <div class="actions flex flex-wrap items-center gap-2">
+              <label class="inline-field whitespace-nowrap" title="Select Month for Manager & Caller Targets">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="targets-tab-month-select" onchange="handleTabMonthChange('caller-targets')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
               <button onclick="openManagerTargetModal()" class="btn" title="Update Manager Assigned Target">
                 <i data-lucide="edit-3"></i><span>Update Manager Target</span>
               </button>
@@ -2764,6 +2915,12 @@
               <p>Daily collection trend and date-by-date paid case totals across the selected range.</p>
             </div>
             <div class="actions flex flex-wrap items-center gap-2">
+              <label class="inline-field whitespace-nowrap" title="Select Month for Day wise graph">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="daygraph-tab-month-select" onchange="handleTabMonthChange('day-graph')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
               <label class="inline-field"><i data-lucide="calendar"></i>From <input type="date" id="daygraph-chart-from" onchange="onChartRangeChange('daygraph-chart-host')"></label>
               <label class="inline-field">To <input type="date" id="daygraph-chart-to" onchange="onChartRangeChange('daygraph-chart-host')"></label>
               <button type="button" class="btn" onclick="onChartRangeChange('daygraph-chart-host', true)">This month</button>
@@ -2976,6 +3133,21 @@
             <div>
               <h1>Team progress</h1>
               <p>Each manager: day wise collection against the daily target, with the achieved % to date.</p>
+            </div>
+            <div class="actions flex flex-wrap items-center gap-2">
+              <label class="inline-field whitespace-nowrap" title="Select Month for Team progress">
+                <span class="font-bold text-blue-700 shrink-0">Month</span>
+                <select id="team-progress-tab-month-select" onchange="handleTabMonthChange('team-progress')" class="font-bold text-blue-800 cursor-pointer">
+                  <option value="CURRENT" selected>Current Month (Active)</option>
+                </select>
+              </label>
+              <span class="pill tab-date-pill relative" title="Type a date (DD-Mon-YYYY) or click calendar icon">
+                <span class="tab-date-icon-btn" title="Pick Team progress date from calendar">
+                  <i data-lucide="calendar"></i>
+                  <input type="date" id="team-progress-date-picker" class="tab-date-picker-overlay" tabindex="-1" aria-label="Pick Team progress date" onclick="try{this.showPicker && this.showPicker();}catch(e){}" onchange="handleTabDateInputChange('team-progress', this.value)">
+                </span>
+                <span id="team-progress-date-badge" class="num tab-date-editable" contenteditable="true" spellcheck="false" role="textbox" aria-label="Team progress date" onkeydown="handleTabDateKeyDown(event, 'team-progress', this)" oninput="handleTabTypingDateInput('team-progress', this)" onblur="handleTabDateBlur('team-progress', this)" onpaste="handleTabDatePaste(event, 'team-progress', this)">--</span>
+              </span>
             </div>
           </div>
           <div class="tt-legend">
@@ -4315,7 +4487,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261202_143500";
+    const APP_BUILD_ID = "BUILD_20261203_170000";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://qoxotsrnbovprjdaacbk.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'sb_publishable_cKuWSRALJJDDIhzzz-e2Bw_c0XAVR6A';
@@ -5265,29 +5437,149 @@
       mSel.value = hasPrev ? prevVal : 'CURRENT';
     }
 
+    const PORTAL_MONTH_SELECTORS = {
+      'total-collection': { selectId: 'total-tab-month-select', includeAll: false },
+      'branch-collection': { selectId: 'branch-tab-month-select', includeAll: false },
+      'manager-collection': { selectId: 'manager-tab-month-select', includeAll: false },
+      'sdlm-comparison': { selectId: 'sdlm-tab-month-select', includeAll: false },
+      'caller-targets': { selectId: 'targets-tab-month-select', includeAll: false },
+      'day-graph': { selectId: 'daygraph-tab-month-select', includeAll: false },
+      'mis-report': { selectId: 'mis-tab-month-select', includeAll: false },
+      'paid-file': { selectId: 'paid-filter-month', includeAll: true },
+      'team-progress': { selectId: 'team-progress-tab-month-select', includeAll: false }
+    };
+    window.__tabSelectedMonths = window.__tabSelectedMonths || {};
+    window.__tabCustomDates = window.__tabCustomDates || {};
+    window.__renderingPortalTab = window.__renderingPortalTab || '';
+
+    function resolveEffectivePortalTab(tabOverride = '') {
+      if (tabOverride) return String(tabOverride).trim();
+      if (window.__renderingPortalTab) return String(window.__renderingPortalTab).trim();
+      return (typeof currentTab === 'string' && currentTab) ? String(currentTab).trim() : 'today-collection';
+    }
+
+    function withPortalTabScope(tabId, fn) {
+      const prev = window.__renderingPortalTab;
+      window.__renderingPortalTab = tabId || prev || '';
+      try {
+        return fn();
+      } finally {
+        window.__renderingPortalTab = prev;
+      }
+    }
+
+    function updateAllPortalMonthDropdowns() {
+      Object.keys(PORTAL_MONTH_SELECTORS).forEach(tabId => {
+        const cfg = PORTAL_MONTH_SELECTORS[tabId];
+        if (!cfg) return;
+        const selEl = document.getElementById(cfg.selectId);
+        const preferredVal = (selEl && selEl.value) || window.__tabSelectedMonths[tabId] || 'CURRENT';
+        updateMonthSelectOptions(cfg.selectId, cfg.includeAll);
+        if (selEl) {
+          const valid = Array.from(selEl.options).some(opt => opt.value === preferredVal);
+          selEl.value = valid ? preferredVal : 'CURRENT';
+          window.__tabSelectedMonths[tabId] = selEl.value;
+        }
+      });
+    }
+
     function updatePaidMonthFilterDropdown() {
       updateMonthSelectOptions('paid-filter-month', true);
+      const pmSel = document.getElementById('paid-filter-month');
+      if (pmSel && pmSel.value) window.__tabSelectedMonths['paid-file'] = pmSel.value;
     }
 
     function updateTotalTabMonthDropdown() {
-      updateMonthSelectOptions('total-tab-month-select', false);
+      updateAllPortalMonthDropdowns();
     }
 
-    function getSelectedPortalMonthValue() {
-      const mSel = document.getElementById('total-tab-month-select');
-      if (mSel && mSel.value) return String(mSel.value).trim();
-      return String(window.__selectedPortalMonth || 'CURRENT').trim();
+    function getSelectedPortalMonthValue(tabOverride = '') {
+      const tabId = resolveEffectivePortalTab(tabOverride);
+      const cfg = PORTAL_MONTH_SELECTORS[tabId];
+      if (!cfg) return 'CURRENT';
+      const mSel = document.getElementById(cfg.selectId);
+      if (mSel && mSel.value) {
+        const v = String(mSel.value).trim();
+        window.__tabSelectedMonths[tabId] = v;
+        return v;
+      }
+      return String(window.__tabSelectedMonths[tabId] || 'CURRENT').trim();
     }
 
-    function getEffectivePortalDateStr() {
-      const mVal = getSelectedPortalMonthValue();
+    const PORTAL_DATE_CONTROLS = {
+      'today-collection': { textId: 'today-tab-date-badge', pickerId: 'today-tab-date-picker' },
+      'total-collection': { textId: 'total-tab-period-badge', pickerId: 'total-tab-date-picker' },
+      'branch-collection': { textId: 'branch-summary-date', pickerId: 'branch-summary-date-picker' },
+      'manager-collection': { textId: 'mgr-summary-date', pickerId: 'mgr-summary-date-picker' },
+      'sdlm-comparison': { inputId: 'sdlm-comp-today-date-input', pickerId: 'sdlm-summary-date-picker' },
+      'caller-targets': { textId: 'caller-targets-date-badge', pickerId: 'caller-targets-date-picker' },
+      'mis-report': { inputId: 'leaderboard-period-input', pickerId: 'mis-summary-date-picker' },
+      'team-progress': { textId: 'team-progress-date-badge', pickerId: 'team-progress-date-picker' }
+    };
+
+    function normalizePortalDateInput(raw) {
+      if (!raw) return '';
+      const str = String(raw).replace(/[\r\n]+/g, ' ').trim();
+      if (!str) return '';
+      const p = (typeof parseDateParts === 'function') ? parseDateParts(str) : null;
+      if (!p || !Number.isFinite(p.y) || !Number.isFinite(p.m) || !Number.isFinite(p.d)) return '';
+      if (p.y < 2000 || p.y > 2099 || p.m < 1 || p.m > 12 || p.d < 1 || p.d > 31) return '';
+      const dt = new Date(p.y, p.m - 1, p.d);
+      if (dt.getFullYear() !== p.y || dt.getMonth() !== p.m - 1 || dt.getDate() !== p.d) return '';
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${String(p.d).padStart(2, '0')}-${months[p.m - 1]}-${p.y}`;
+    }
+
+    function toYmdDateInputVal(dateStr) {
+      const p = dateStr && typeof parseDateParts === 'function' ? parseDateParts(dateStr) : null;
+      if (!p || !p.y || !p.m || !p.d) return '';
+      return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+    }
+
+    function isCompleteTypedDateStr(raw) {
+      const s = String(raw || '').replace(/[\r\n]+/g, ' ').trim();
+      if (!/(?:^|[-\/.\s])20\d{2}$/.test(s) && !/^20\d{2}[-\/.]\d{1,2}[-\/.]\d{1,2}$/.test(s)) return false;
+      return Boolean(normalizePortalDateInput(s));
+    }
+
+    function syncTabDatePillUi(tabId, effDateStr) {
+      const dCfg = PORTAL_DATE_CONTROLS[tabId];
+      if (!dCfg || !effDateStr) return;
+      if (dCfg.textId) {
+        const el = document.getElementById(dCfg.textId);
+        if (el && document.activeElement !== el && el.innerText.trim() !== effDateStr) {
+          el.innerText = effDateStr;
+        }
+      }
+      if (dCfg.inputId) {
+        const inp = document.getElementById(dCfg.inputId);
+        if (inp && document.activeElement !== inp && inp.value !== effDateStr) {
+          inp.value = effDateStr;
+        }
+      }
+      if (dCfg.pickerId) {
+        const pk = document.getElementById(dCfg.pickerId);
+        const ymd = toYmdDateInputVal(effDateStr);
+        if (pk && ymd && pk.value !== ymd) {
+          pk.value = ymd;
+        }
+      }
+    }
+
+    function getEffectivePortalDateStr(tabOverride = '') {
+      const tabId = resolveEffectivePortalTab(tabOverride);
+      const mVal = getSelectedPortalMonthValue(tabId);
+      const customDate = window.__tabCustomDates[tabId] || '';
       if (mVal === 'CURRENT') {
+        if (customDate) return customDate;
         if (window.__currentActivePeriodDate) return window.__currentActivePeriodDate;
-        const pInp = document.getElementById('leaderboard-period-input');
-        const pVal = pInp && pInp.value ? pInp.value.trim() : '';
-        return pVal || getTodayFormattedStr();
+        return getTodayFormattedStr();
       }
       const ym = (typeof getTargetYearMonthForFilter === 'function') ? getTargetYearMonthForFilter(mVal) : null;
+      if (customDate && ym && ym.y && ym.m) {
+        const cp = parseDateParts(customDate);
+        if (cp && cp.y === ym.y && cp.m === ym.m) return customDate;
+      }
       if (ym && ym.y && ym.m) {
         const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         const lastDay = new Date(ym.y, ym.m, 0).getDate();
@@ -5296,46 +5588,98 @@
       return getTodayFormattedStr();
     }
 
-    function getActivePortalPaidRecords() {
-      const mVal = getSelectedPortalMonthValue();
+    function getActivePortalPaidRecords(tabOverride = '') {
+      const mVal = getSelectedPortalMonthValue(tabOverride);
       if (typeof getPaidRecordsForMonthFilter === 'function') {
         return getPaidRecordsForMonthFilter(mVal);
       }
       return Array.isArray(paidFileRecords) ? paidFileRecords : [];
     }
 
-    async function handleTotalTabMonthChange() {
-      const mSel = document.getElementById('total-tab-month-select');
-      const val = mSel ? mSel.value : 'CURRENT';
-      if (!window.__currentActivePeriodDate) {
-        const curInp = document.getElementById('leaderboard-period-input');
-        const curVal = curInp && curInp.value ? curInp.value.trim() : '';
-        const curP = curVal ? parseDateParts(curVal) : null;
-        const activeYm = getActivePortalYearMonth();
-        window.__currentActivePeriodDate = (curP && curP.y === activeYm.y && curP.m === activeYm.m)
-          ? curVal
-          : getTodayFormattedStr();
-      }
-      window.__selectedPortalMonth = val;
+    function renderPortalTabById(tabId, opts = {}) {
+      if (!tabId) return;
+      withPortalTabScope(tabId, () => {
+        if (tabId === 'paid-file') {
+          if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
+          if (typeof populateOfficerDropdowns === 'function') populateOfficerDropdowns();
+          if (typeof updatePaidOfficerFilterDropdown === 'function') updatePaidOfficerFilterDropdown();
+          if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
+          if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
+          return;
+        }
+        if (['today-collection', 'total-collection', 'branch-collection', 'manager-collection', 'sdlm-comparison', 'caller-targets', 'day-graph', 'mis-report', 'team-progress'].includes(tabId)) {
+          if (typeof syncLiveCollectionFromPaidFile === 'function') {
+            syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: tabId !== 'today-collection' });
+          }
+        }
+        if (tabId === 'total-collection' && typeof renderTotalCollectionTab === 'function') {
+          renderTotalCollectionTab();
+        } else if (tabId === 'branch-collection') {
+          if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
+          if (!opts.skipCloud && typeof refreshCompanySummaryForTab === 'function') refreshCompanySummaryForTab('branch-collection', renderBranchWiseCollection);
+        } else if (tabId === 'manager-collection') {
+          if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+          if (!opts.skipCloud && typeof refreshCompanySummaryForTab === 'function') refreshCompanySummaryForTab('manager-collection', renderManagerWiseCollection);
+        } else if (tabId === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') {
+          renderSdlmComparisonTab();
+        } else if (tabId === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
+          renderCallerTargetsTab();
+        } else if (tabId === 'day-graph' && typeof renderDayGraphTab === 'function') {
+          renderDayGraphTab();
+        } else if (tabId === 'mis-report' && typeof renderLeaderboardMIS === 'function') {
+          renderLeaderboardMIS();
+        } else if (tabId === 'team-progress' && typeof renderTeamProgressTab === 'function') {
+          renderTeamProgressTab();
+        } else if (tabId === 'today-collection') {
+          if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
+          if (!opts.skipCloud && typeof refreshCompanySummaryForTab === 'function') refreshCompanySummaryForTab('today-collection', renderTodayCollectionTab);
+        } else if (tabId === 'dashboard') {
+          if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
+          if (typeof renderDailyChart === 'function') renderDailyChart();
+          if (typeof renderRolePanels === 'function') renderRolePanels();
+        }
+      });
+    }
 
-      if (val === 'OCTOBER') {
+    async function handleTabMonthChange(tabId) {
+      const cfg = PORTAL_MONTH_SELECTORS[tabId];
+      if (!cfg) return;
+      const mSel = document.getElementById(cfg.selectId);
+      const val = mSel ? String(mSel.value || 'CURRENT').trim() : 'CURRENT';
+      if (!window.__currentActivePeriodDate) {
+        window.__currentActivePeriodDate = getTodayFormattedStr();
+      }
+      window.__tabSelectedMonths[tabId] = val;
+      delete window.__tabCustomDates[tabId];
+
+      if (val === 'OCTOBER' || val === 'ALL') {
         const loaders = [];
-        if (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) {
+        if ((!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function') {
+          if (tabId === 'paid-file') {
+            const tbody = document.getElementById('paid-file-tbody');
+            if (tbody) {
+              tbody.innerHTML = `<tr><td colspan="12" class="p-6 text-center text-slate-500 font-bold"><div class="inline-flex items-center gap-2"><span>Loading October Records...</span></div></td></tr>`;
+            }
+          }
           loaders.push(loadOctoberPaidFileRecords());
         }
-        if (typeof loadSdlmDailyDataFromCloud === 'function' && (!SDLM_DAILY_DATA || !SDLM_DAILY_DATA['31-Oct-2026_MTD'])) {
+        if (val === 'OCTOBER' && typeof loadSdlmDailyDataFromCloud === 'function' && (!SDLM_DAILY_DATA || !SDLM_DAILY_DATA['31-Oct-2026_MTD'])) {
           loaders.push(loadSdlmDailyDataFromCloud());
         }
         if (loaders.length > 0) await Promise.all(loaders);
       }
 
-      // Sync Paid Data month selector & date filter so Paid Data tab reflects selected month cleanly
-      const paidMonthSel = document.getElementById('paid-filter-month');
-      if (paidMonthSel) {
-        if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
-        if (Array.from(paidMonthSel.options).some(o => o.value === val)) {
-          paidMonthSel.value = val;
-        }
+      const effDateStr = getEffectivePortalDateStr(tabId);
+      syncTabDatePillUi(tabId, effDateStr);
+      if (tabId === 'mis-report') {
+        const pInp = document.getElementById('leaderboard-period-input');
+        if (pInp) pInp.value = effDateStr;
+        const lbTitle = document.getElementById('leaderboard-table-title');
+        if (lbTitle) lbTitle.innerText = 'Daily Collection Leaderboard - ' + effDateStr;
+      } else if (tabId === 'sdlm-comparison') {
+        const sInp = document.getElementById('sdlm-comp-today-date-input');
+        if (sInp) sInp.value = effDateStr;
+      } else if (tabId === 'paid-file') {
         window.__paidShowAll = false;
         const paidDateSel = document.getElementById('paid-filter-date');
         if (paidDateSel) paidDateSel.value = 'all';
@@ -5344,20 +5688,140 @@
           customDateInp.classList.add('hidden');
           customDateInp.style.display = 'none';
         }
-        if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
+      } else if (tabId === 'day-graph') {
+        if (typeof CHARTS === 'object' && CHARTS && CHARTS['daygraph-chart-host']) {
+          CHARTS['daygraph-chart-host'].range = null;
+        }
       }
 
-      if (typeof CHARTS === 'object' && CHARTS) {
-        if (CHARTS['daygraph-chart-host']) CHARTS['daygraph-chart-host'].range = null;
-        if (CHARTS['overview-chart-host']) CHARTS['overview-chart-host'].range = null;
+      updateMonthSelectOptions(cfg.selectId, cfg.includeAll);
+      if (mSel && Array.from(mSel.options).some(o => o.value === val)) {
+        mSel.value = val;
       }
 
-      const targetDateStr = getEffectivePortalDateStr();
-      if (typeof setGlobalAppDate === 'function') {
-        setGlobalAppDate(targetDateStr, 'total-month-select');
-      } else if (typeof renderTotalCollectionTab === 'function') {
-        renderTotalCollectionTab();
+      // Refresh STRICTLY the selected tab only
+      renderPortalTabById(tabId);
+
+      if (tabId === 'manager-collection') {
+        const drawer = document.getElementById('manager-slide-drawer');
+        const drawerMgrName = document.getElementById('drawer-manager-name');
+        if (drawer && !drawer.classList.contains('translate-x-full') && drawerMgrName && drawerMgrName.innerText && typeof openManagerSlideDrawer === 'function') {
+          withPortalTabScope('manager-collection', () => openManagerSlideDrawer(drawerMgrName.innerText));
+        }
       }
+      safeCreateIcons();
+    }
+
+    async function handleTabDateInputChange(tabId, newDateStr) {
+      if (!newDateStr || !tabId) return;
+      const cleanDate = normalizePortalDateInput(newDateStr);
+      const newP = cleanDate ? parseDateParts(cleanDate) : null;
+      if (!newP || !newP.y || !newP.m || !newP.d) return;
+
+      const activeYm = (typeof getActivePortalYearMonth === 'function') ? getActivePortalYearMonth() : null;
+      const isCurMonthDate = Boolean(activeYm && newP.y === activeYm.y && newP.m === activeYm.m);
+      const syncedVal = isCurMonthDate
+        ? 'CURRENT'
+        : ((newP.y === 2026 && newP.m === 10) ? 'OCTOBER' : `${newP.y}-${String(newP.m).padStart(2, '0')}`);
+
+      window.__tabSelectedMonths[tabId] = syncedVal;
+      window.__tabCustomDates[tabId] = cleanDate;
+
+      const cfg = PORTAL_MONTH_SELECTORS[tabId];
+      if (cfg) {
+        updateMonthSelectOptions(cfg.selectId, cfg.includeAll);
+        const selEl = document.getElementById(cfg.selectId);
+        if (selEl && Array.from(selEl.options).some(o => o.value === syncedVal)) {
+          selEl.value = syncedVal;
+        }
+      }
+      syncTabDatePillUi(tabId, cleanDate);
+
+      if (syncedVal === 'OCTOBER') {
+        const loaders = [];
+        if ((!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function') {
+          loaders.push(loadOctoberPaidFileRecords());
+        }
+        if (typeof loadSdlmDailyDataFromCloud === 'function' && (!SDLM_DAILY_DATA || !SDLM_DAILY_DATA['31-Oct-2026_MTD'])) {
+          loaders.push(loadSdlmDailyDataFromCloud());
+        }
+        if (loaders.length > 0) await Promise.all(loaders);
+      }
+
+      if (tabId === 'mis-report') {
+        const lbTitle = document.getElementById('leaderboard-table-title');
+        if (lbTitle) lbTitle.innerText = 'Daily Collection Leaderboard - ' + cleanDate;
+      } else if (tabId === 'day-graph' && typeof CHARTS === 'object' && CHARTS && CHARTS['daygraph-chart-host']) {
+        CHARTS['daygraph-chart-host'].range = null;
+      }
+
+      renderPortalTabById(tabId);
+      if (tabId === 'manager-collection') {
+        const drawer = document.getElementById('manager-slide-drawer');
+        const drawerMgrName = document.getElementById('drawer-manager-name');
+        if (drawer && !drawer.classList.contains('translate-x-full') && drawerMgrName && drawerMgrName.innerText && typeof openManagerSlideDrawer === 'function') {
+          withPortalTabScope('manager-collection', () => openManagerSlideDrawer(drawerMgrName.innerText));
+        }
+      }
+      safeCreateIcons();
+    }
+
+    function handleTabTypingDateInput(tabId, el) {
+      if (!el || !tabId) return;
+      const raw = ('value' in el) ? el.value : el.innerText;
+      if (isCompleteTypedDateStr(raw)) {
+        handleTabDateInputChange(tabId, raw);
+      }
+    }
+
+    function handleTabDateBlur(tabId, el) {
+      if (!el || !tabId) return;
+      const raw = String(('value' in el) ? el.value : (el.innerText || '')).replace(/[\r\n]+/g, ' ').trim();
+      const cleanDate = normalizePortalDateInput(raw);
+      if (cleanDate) {
+        if ('value' in el) el.value = cleanDate;
+        else el.innerText = cleanDate;
+        handleTabDateInputChange(tabId, cleanDate);
+      } else {
+        const cur = getEffectivePortalDateStr(tabId);
+        if ('value' in el) el.value = cur;
+        else el.innerText = cur;
+        syncTabDatePillUi(tabId, cur);
+      }
+    }
+
+    function handleTabDateKeyDown(e, tabId, el) {
+      if (!e || !el) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        el.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        const cur = getEffectivePortalDateStr(tabId);
+        if ('value' in el) el.value = cur;
+        else el.innerText = cur;
+        el.blur();
+      }
+    }
+
+    function handleTabDatePaste(e, tabId, el) {
+      if (!e) return;
+      const cd = e.clipboardData || window.clipboardData;
+      if (!cd) return;
+      const txt = cd.getData('text/plain');
+      if (typeof txt === 'string') {
+        e.preventDefault();
+        const cleanTxt = txt.replace(/[\r\n]+/g, ' ').trim();
+        if (document.execCommand) {
+          document.execCommand('insertText', false, cleanTxt);
+        } else if (el) {
+          el.innerText = cleanTxt;
+        }
+      }
+    }
+
+    async function handleTotalTabMonthChange() {
+      return handleTabMonthChange('total-collection');
     }
 
     function getPaidRecordsForMonthFilter(monthFilter) {
@@ -5404,29 +5868,7 @@
     }
 
     async function handlePaidMonthFilterChange() {
-      const mSel = document.getElementById('paid-filter-month');
-      const val = mSel ? mSel.value : 'CURRENT';
-      window.__paidShowAll = false;
-      const paidDateSel = document.getElementById('paid-filter-date');
-      if (paidDateSel) paidDateSel.value = 'all';
-      const customDateInp = document.getElementById('paid-filter-custom-date');
-      if (customDateInp) {
-        customDateInp.classList.add('hidden');
-        customDateInp.style.display = 'none';
-      }
-      if (val === 'OCTOBER' || val === 'ALL') {
-        if (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) {
-          const tbody = document.getElementById('paid-file-tbody');
-          if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="12" class="p-6 text-center text-slate-500 font-bold"><div class="inline-flex items-center gap-2"><span>Loading October Records...</span></div></td></tr>`;
-          }
-          await loadOctoberPaidFileRecords();
-        }
-      }
-      if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
-      if (typeof updatePaidOfficerFilterDropdown === 'function') updatePaidOfficerFilterDropdown();
-      if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
-      renderPaidFileTable();
+      return handleTabMonthChange('paid-file');
     }
 
     // --- Recovery Officers Authoritative Template (Exact 73 Callers · ₹1,83,65,655 Locked Baseline) ---
@@ -6416,83 +6858,72 @@ const CANONICAL_CALLER_DIRECTORY = {
       const cleanDate = (typeof normalizeDateKey === 'function' ? normalizeDateKey(newDateStr) : '') || String(newDateStr).trim();
       if (!cleanDate) return;
 
-      // Sync portal month state when date is changed directly outside the Overall Summary selector
+      if (triggerSource === 'leaderboard' || triggerSource === 'title-update') {
+        return handleTabDateInputChange('mis-report', cleanDate);
+      }
+      if (triggerSource === 'sdlm-comp') {
+        return handleTabDateInputChange('sdlm-comparison', cleanDate);
+      }
+
       const newP = parseDateParts(cleanDate);
       const activeYm = (typeof getActivePortalYearMonth === 'function') ? getActivePortalYearMonth() : null;
       const isCurMonthDate = Boolean(newP && activeYm && newP.y === activeYm.y && newP.m === activeYm.m);
-      if (triggerSource !== 'total-month-select' && triggerSource !== 'live-clock') {
-        if (isCurMonthDate) {
-          window.__currentActivePeriodDate = cleanDate;
-          window.__selectedPortalMonth = 'CURRENT';
-          const totSel = document.getElementById('total-tab-month-select');
-          if (totSel && totSel.value !== 'CURRENT') totSel.value = 'CURRENT';
-          const paidSel = document.getElementById('paid-filter-month');
-          if (paidSel && paidSel.value !== 'CURRENT' && paidSel.value !== 'ALL') paidSel.value = 'CURRENT';
-        } else if (newP && newP.y && newP.m) {
-          const syncedVal = (newP.y === 2026 && newP.m === 10) ? 'OCTOBER' : `${newP.y}-${String(newP.m).padStart(2, '0')}`;
-          window.__selectedPortalMonth = syncedVal;
-          const totSel = document.getElementById('total-tab-month-select');
-          if (totSel && Array.from(totSel.options).some(o => o.value === syncedVal)) totSel.value = syncedVal;
-          const paidSel = document.getElementById('paid-filter-month');
-          if (paidSel && Array.from(paidSel.options).some(o => o.value === syncedVal)) paidSel.value = syncedVal;
+      const syncedVal = isCurMonthDate
+        ? 'CURRENT'
+        : ((newP && newP.y === 2026 && newP.m === 10) ? 'OCTOBER' : (newP && newP.y && newP.m ? `${newP.y}-${String(newP.m).padStart(2, '0')}` : 'CURRENT'));
+
+      if (triggerSource === 'live-clock') {
+        if (isCurMonthDate) window.__currentActivePeriodDate = cleanDate;
+      } else {
+        if (isCurMonthDate) window.__currentActivePeriodDate = cleanDate;
+        window.__tabCustomDates = {};
+        if (typeof PORTAL_MONTH_SELECTORS === 'object' && PORTAL_MONTH_SELECTORS) {
+          Object.keys(PORTAL_MONTH_SELECTORS).forEach(tabId => {
+            window.__tabSelectedMonths[tabId] = syncedVal;
+            const el = document.getElementById(PORTAL_MONTH_SELECTORS[tabId].selectId);
+            if (el) {
+              updateMonthSelectOptions(PORTAL_MONTH_SELECTORS[tabId].selectId, PORTAL_MONTH_SELECTORS[tabId].includeAll);
+              if (Array.from(el.options).some(o => o.value === syncedVal)) el.value = syncedVal;
+            }
+          });
         }
-      } else if (triggerSource === 'live-clock' && isCurMonthDate) {
-        window.__currentActivePeriodDate = cleanDate;
       }
 
-      // 1. Sync all date inputs and titles across the app
+      const misDate = getEffectivePortalDateStr('mis-report');
       const periodInput = document.getElementById('leaderboard-period-input');
-      if (periodInput && periodInput.value !== cleanDate) periodInput.value = cleanDate;
+      if (periodInput && document.activeElement !== periodInput && periodInput.value !== misDate) periodInput.value = misDate;
+      const lbTitleEl = document.getElementById('leaderboard-table-title');
+      if (lbTitleEl) lbTitleEl.innerText = 'Daily Collection Leaderboard - ' + misDate;
 
+      const sdlmDate = getEffectivePortalDateStr('sdlm-comparison');
       const sdlmTodayInp = document.getElementById('sdlm-comp-today-date-input');
-      if (sdlmTodayInp && sdlmTodayInp.value !== cleanDate) sdlmTodayInp.value = cleanDate;
+      if (sdlmTodayInp && document.activeElement !== sdlmTodayInp && sdlmTodayInp.value !== sdlmDate) sdlmTodayInp.value = sdlmDate;
+      if (typeof syncTabDatePillUi === 'function' && typeof PORTAL_DATE_CONTROLS !== 'undefined') {
+        Object.keys(PORTAL_DATE_CONTROLS).forEach(t => syncTabDatePillUi(t, getEffectivePortalDateStr(t)));
+      }
 
       const paidDateInp = document.getElementById('paid-input-date');
       if (paidDateInp && triggerSource === 'live-clock') paidDateInp.value = cleanDate;
 
-      const branchDateEl = document.getElementById('branch-summary-date');
-      if (branchDateEl) branchDateEl.innerText = cleanDate;
-      const branchTitleEl = document.getElementById('branch-table-title');
-      if (branchTitleEl) branchTitleEl.innerText = 'Branch Wise Collection Summary - ' + cleanDate;
-
-      const mgrDateEl = document.getElementById('mgr-summary-date');
-      if (mgrDateEl) mgrDateEl.innerText = cleanDate;
-      const mgrTitleEl = document.getElementById('mgr-table-title');
-      if (mgrTitleEl) mgrTitleEl.innerText = 'Manager Wise Collection Summary - ' + cleanDate;
-
-      const lbTitleEl = document.getElementById('leaderboard-table-title');
-      if (lbTitleEl) lbTitleEl.innerText = 'Daily Collection Leaderboard - ' + cleanDate;
-
-      // 2. Ensure SDLM Cache is valid
       if (typeof initSdlmOctoberCache === 'function') initSdlmOctoberCache();
 
-      // 3. Recalculate Live Collection from Paid Records for this date
-      if (typeof syncLiveCollectionFromPaidFile === 'function') syncLiveCollectionFromPaidFile(false, false);
-      if (typeof calculateLeaderboard === 'function') calculateLeaderboard();
-      if (typeof updateTopKpis === 'function') updateTopKpis();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
-      // 4. Synchronously re-render all dependent tabs with updated collections and updated SDLM benchmarks
-      if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
-      if (typeof renderTotalCollectionTab === 'function') renderTotalCollectionTab();
-      if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
-      if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
-      if (typeof renderSdlmComparisonTab === 'function') renderSdlmComparisonTab();
-      if (typeof renderLeaderboardMIS === 'function') renderLeaderboardMIS();
-      if (typeof renderDayGraphTab === 'function') renderDayGraphTab();
-      if (typeof renderCallerTargetsTab === 'function') renderCallerTargetsTab();
-      if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
-      if (typeof renderTeamProgressTab === 'function') renderTeamProgressTab();
-      if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
+      const allTabs = ['today-collection', 'total-collection', 'branch-collection', 'manager-collection', 'sdlm-comparison', 'mis-report', 'day-graph', 'caller-targets', 'paid-file', 'team-progress', 'dashboard'];
+      allTabs.forEach(t => renderPortalTabById(t, { skipCloud: true }));
 
-      // 5. Live update Manager Slide Drawer if currently open
+      const activeTab = (typeof currentTab === 'string' && currentTab) ? currentTab : 'today-collection';
+      if (typeof syncLiveCollectionFromPaidFile === 'function') {
+        withPortalTabScope(activeTab, () => syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: activeTab !== 'today-collection' }));
+      }
+      withPortalTabScope('today-collection', () => { if (typeof updateTopKpis === 'function') updateTopKpis(); });
+
       const drawer = document.getElementById('manager-slide-drawer');
       const drawerMgrName = document.getElementById('drawer-manager-name');
       if (drawer && !drawer.classList.contains('translate-x-full') && drawerMgrName && drawerMgrName.innerText && typeof openManagerSlideDrawer === 'function') {
-        openManagerSlideDrawer(drawerMgrName.innerText);
+        withPortalTabScope(activeTab === 'manager-collection' ? 'manager-collection' : activeTab, () => openManagerSlideDrawer(drawerMgrName.innerText));
       }
 
-      if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
-      if (typeof updateTotalTabMonthDropdown === 'function') updateTotalTabMonthDropdown();
       if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
       if (typeof updateSdlmUploadButtonsVisibility === 'function') updateSdlmUploadButtonsVisibility();
       safeCreateIcons();
@@ -6518,11 +6949,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         if (currentToday !== lastCheckedDate) {
           lastCheckedDate = currentToday;
           console.log(`[12 AM Midnight Rollover] Date rolled over to ${currentToday}. Synchronizing all collections and SDLM across entire app.`);
-          if (typeof getSelectedPortalMonthValue !== 'function' || getSelectedPortalMonthValue() === 'CURRENT') {
-            setGlobalAppDate(currentToday, 'live-clock');
-          } else {
-            window.__currentActivePeriodDate = currentToday;
-          }
+          setGlobalAppDate(currentToday, 'live-clock');
           if (typeof showToast === 'function') {
             showToast(`12:00 AM Midnight Rollover: Date updated to ${currentToday}. Today, MTD and SDLM benchmarks updated everywhere.`, 'info');
           }
@@ -6535,7 +6962,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     function updateLeaderboardTitle() {
       const pInp = document.getElementById('leaderboard-period-input');
       const p = pInp ? pInp.value.trim() : getTodayFormattedStr();
-      setGlobalAppDate(p, 'title-update');
+      handleTabDateInputChange('mis-report', p);
     }
 
     // --- Authoritative Canonical Caller-To-Manager Resolution ---
@@ -6974,6 +7401,32 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
     } catch(e) {}
 
+    try {
+      if (typeof window !== 'undefined') {
+        window.addEventListener('storage', (ev) => {
+          if (!ev || !currentUser) return;
+          if (ev.key === 'shaha_today_manager_projections_v1' && ev.newValue) {
+            try {
+              const parsed = JSON.parse(ev.newValue);
+              if (parsed && typeof parsed === 'object' && typeof mergeTodayProjectionPayload === 'function') {
+                mergeTodayProjectionPayload(todayManagerProjections, parsed);
+                if (typeof renderPostSyncActiveViews === 'function') renderPostSyncActiveViews();
+              }
+            } catch(_) {}
+          }
+        });
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && currentUser && currentTab === 'today-collection' && typeof refreshTodayProjectionsOnView === 'function') {
+            refreshTodayProjectionsOnView(false).then(changed => {
+              if (changed && currentTab === 'today-collection' && typeof renderTodayCollectionTab === 'function') {
+                renderTodayCollectionTab();
+              }
+            }).catch(() => {});
+          }
+        });
+      }
+    } catch(e) {}
+
     function notifyOtherSystemsLocal(refNo) {
       if (portalSyncBroadcast) {
         try {
@@ -7101,34 +7554,14 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function renderPostSyncActiveViews() {
-      updateTopKpis();
-      if (typeof renderRolePanels === 'function') renderRolePanels();
-      if (currentTab === 'mis-report' && typeof renderLeaderboardMIS === 'function') {
-        renderLeaderboardMIS();
-      } else if (currentTab === 'paid-file' && typeof renderPaidFileTable === 'function') {
-        renderPaidFileTable();
-      } else if (currentTab === 'today-collection' && typeof renderTodayCollectionTab === 'function') {
-        renderTodayCollectionTab();
-      } else if (currentTab === 'total-collection' && typeof renderTotalCollectionTab === 'function') {
-        renderTotalCollectionTab();
-      } else if (currentTab === 'branch-collection' && typeof renderBranchWiseCollection === 'function') {
-        renderBranchWiseCollection();
-      } else if (currentTab === 'manager-collection' && typeof renderManagerWiseCollection === 'function') {
-        renderManagerWiseCollection();
-      } else if (currentTab === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') {
-        renderSdlmComparisonTab();
-      } else if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
-        renderCallerTargetsTab();
-      } else if (currentTab === 'day-graph' && typeof renderDayGraphTab === 'function') {
-        renderDayGraphTab();
-      } else if (currentTab === 'team-progress' && typeof renderTeamProgressTab === 'function') {
-        renderTeamProgressTab();
-      } else if (currentTab === 'dashboard') {
-        if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-        if (typeof renderDailyChart === 'function') renderDailyChart();
-      } else if (currentTab === 'admin-permissions' && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
+      withPortalTabScope('today-collection', updateTopKpis);
+      if (typeof renderRolePanels === 'function') withPortalTabScope('dashboard', renderRolePanels);
+      if (currentTab === 'admin-permissions' && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
         renderUserManagerTable();
+      } else {
+        renderPortalTabById(currentTab || 'today-collection', { skipCloud: true });
       }
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
       if (typeof populateOfficerDropdowns === 'function') populateOfficerDropdowns();
 
@@ -7136,7 +7569,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       const drawer = document.getElementById('manager-slide-drawer');
       const drawerMgrName = document.getElementById('drawer-manager-name');
       if (drawer && !drawer.classList.contains('translate-x-full') && drawerMgrName && drawerMgrName.innerText && typeof openManagerSlideDrawer === 'function') {
-        openManagerSlideDrawer(drawerMgrName.innerText);
+        withPortalTabScope(currentTab === 'manager-collection' ? 'manager-collection' : currentTab, () => openManagerSlideDrawer(drawerMgrName.innerText));
       }
     }
 
@@ -7147,8 +7580,10 @@ const CANONICAL_CALLER_DIRECTORY = {
         loadTodayProjectionsFromCloud(),
         loadManagerAssignedTargetsFromCloud()
       ]);
-      syncLiveCollectionFromPaidFile(false);
-      calculateLeaderboard();
+      withPortalTabScope(currentTab || 'today-collection', () => {
+        syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: (currentTab && currentTab !== 'today-collection') });
+        calculateLeaderboard();
+      });
       renderPostSyncActiveViews();
 
       if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') {
@@ -7180,6 +7615,11 @@ const CANONICAL_CALLER_DIRECTORY = {
 
       isRemoteSyncInProgress = true;
       try {
+        if (refNo && String(refNo).startsWith('SYS_TODAY_MANAGER_PROJECTIONS')) {
+          await loadTodayProjectionsFromCloud();
+          if (typeof renderPostSyncActiveViews === 'function') renderPostSyncActiveViews();
+          return;
+        }
         if (refNo === 'SYS_APP_BUILD_VERSION') {
           if (typeof verifyCloudBuildVersion === 'function') {
             await verifyCloudBuildVersion();
@@ -7989,57 +8429,34 @@ const CANONICAL_CALLER_DIRECTORY = {
         ]);
 
         // 2. Recalculate Live Collections from latest Paid Records
-        syncLiveCollectionFromPaidFile(false);
-        calculateLeaderboard();
+        withPortalTabScope(currentTab || 'today-collection', () => {
+          syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true });
+          calculateLeaderboard();
+        });
 
         if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') {
           await loadCompanyCollectionData(true);
         }
 
-        // 3. Always update core KPIs
-        updateTopKpis();
+        // 3. Always update core KPIs in Current active month scope
+        withPortalTabScope('today-collection', updateTopKpis);
+        if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
         // 4. SMART SELECTIVE TAB RENDERING: In background refresh, ONLY re-render the active tab
         if (silent) {
-          if (currentTab === 'mis-report') {
-            renderLeaderboardMIS();
-          } else if (currentTab === 'paid-file') {
-            renderPaidFileTable();
-          } else if (currentTab === 'today-collection' && typeof renderTodayCollectionTab === 'function') {
-            renderTodayCollectionTab();
-          } else if (currentTab === 'total-collection' && typeof renderTotalCollectionTab === 'function') {
-            renderTotalCollectionTab();
-          } else if (currentTab === 'branch-collection' && typeof renderBranchWiseCollection === 'function') {
-            renderBranchWiseCollection();
-          } else if (currentTab === 'manager-collection' && typeof renderManagerWiseCollection === 'function') {
-            renderManagerWiseCollection();
-          } else if (currentTab === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') {
-            renderSdlmComparisonTab();
-          } else if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
-            renderCallerTargetsTab();
-          } else if (currentTab === 'day-graph' && typeof renderDayGraphTab === 'function') {
-            renderDayGraphTab();
-          } else if (currentTab === 'team-progress' && typeof renderTeamProgressTab === 'function') {
-            renderTeamProgressTab();
-          } else if (currentTab === 'dashboard') {
-            if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-            if (typeof renderDailyChart === 'function') renderDailyChart();
-            if (typeof renderRolePanels === 'function') renderRolePanels();
+          if (currentTab === 'admin-permissions' && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
+            renderUserManagerTable();
+          } else {
+            renderPortalTabById(currentTab || 'today-collection', { skipCloud: true });
           }
         } else {
-          // Manual explicit refresh: re-render all views
+          // Manual explicit refresh: re-render views while preserving each tab's independent month selection
           populateOfficerDropdowns();
-          renderPaidFileTable();
-          renderLeaderboardMIS();
-          if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-          if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
-          if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
-          if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
-          if (typeof renderTotalCollectionTab === 'function') renderTotalCollectionTab();
-          if (typeof renderSdlmComparisonTab === 'function') renderSdlmComparisonTab();
-          if (typeof renderCallerTargetsTab === 'function') renderCallerTargetsTab();
-          if (typeof renderDayGraphTab === 'function') renderDayGraphTab();
-          if (typeof renderTeamProgressTab === 'function') renderTeamProgressTab();
+          const refreshTabs = ['paid-file', 'mis-report', 'today-collection', 'branch-collection', 'manager-collection', 'total-collection', 'sdlm-comparison', 'caller-targets', 'day-graph', 'team-progress', 'dashboard'];
+          refreshTabs.forEach(t => renderPortalTabById(t, { skipCloud: true }));
+          if (currentTab && currentTab !== 'today-collection' && typeof syncLiveCollectionFromPaidFile === 'function') {
+            withPortalTabScope(currentTab, () => syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true }));
+          }
           if (currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') renderUserManagerTable();
         }
 
@@ -8047,7 +8464,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         const drawer = document.getElementById('manager-slide-drawer');
         const drawerMgrName = document.getElementById('drawer-manager-name');
         if (drawer && !drawer.classList.contains('translate-x-full') && drawerMgrName && drawerMgrName.innerText) {
-          openManagerSlideDrawer(drawerMgrName.innerText);
+          withPortalTabScope(currentTab === 'manager-collection' ? 'manager-collection' : currentTab, () => openManagerSlideDrawer(drawerMgrName.innerText));
         }
 
         // Update Lucide Icons with debounced batching
@@ -10969,15 +11386,21 @@ const CANONICAL_CALLER_DIRECTORY = {
     // RENDER CALLER TARGETS TAB (MANAGER & CALLER-WISE TARGETS VIEW)
     // ==============================================================
     function renderCallerTargetsTab() {
-      return withCompanyView(() => _renderCallerTargetsTab());
+      return withPortalTabScope('caller-targets', () => withCompanyView(() => _renderCallerTargetsTab()));
     }
 
     function _renderCallerTargetsTab() {
       const container = document.getElementById('caller-targets-container');
       if (!container) return;
 
-      const dateBadge = document.getElementById('caller-targets-date-badge');
-      if (dateBadge) dateBadge.innerText = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
+      const effDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('caller-targets') : getTodayFormattedStr();
+      if (typeof syncTabDatePillUi === 'function') {
+        syncTabDatePillUi('caller-targets', effDateStr);
+      } else {
+        const dateBadge = document.getElementById('caller-targets-date-badge');
+        if (dateBadge && document.activeElement !== dateBadge) dateBadge.innerText = effDateStr;
+      }
 
       const isMgmtViewer = (currentRole === 'MANAGEMENT');
       const isEditAdmin = (currentRole === 'ADMIN' || currentRole === 'BACKEND');
@@ -11258,12 +11681,75 @@ const CANONICAL_CALLER_DIRECTORY = {
     // Synchronized live via Supabase 'SYS_TODAY_MANAGER_PROJECTIONS'
     // ==============================================================
     let todayManagerProjections = {};
+    let _lastTodayProjFetchAt = 0;
+
+    function normalizeProjectionDateKey(dateStr) {
+      if (!dateStr) return '';
+      if (typeof normalizePortalDateInput === 'function') {
+        const norm = normalizePortalDateInput(dateStr);
+        if (norm) return norm;
+      }
+      return String(dateStr).trim();
+    }
+
+    function resolveCanonicalProjectionMgrName(mgrName) {
+      const raw = String(mgrName || '').toUpperCase().trim();
+      if (!raw) return '';
+      if (typeof resolveManagerUserKey === 'function' && typeof USER_CREDENTIALS === 'object' && USER_CREDENTIALS) {
+        const rk = resolveManagerUserKey(raw);
+        if (rk && USER_CREDENTIALS[rk] && USER_CREDENTIALS[rk].name) {
+          return String(USER_CREDENTIALS[rk].name).toUpperCase().trim();
+        }
+      }
+      if (typeof canonicalizeManagerTargetName === 'function') {
+        const cn = canonicalizeManagerTargetName(raw);
+        if (cn) return String(cn).toUpperCase().trim();
+      }
+      return raw;
+    }
+
+    function mergeTodayProjectionPayload(dest, src) {
+      if (!dest || !src || typeof src !== 'object') return false;
+      let changed = false;
+      for (const rawDKey in src) {
+        const dMap = src[rawDKey];
+        if (!dMap || typeof dMap !== 'object') continue;
+        const dKey = normalizeProjectionDateKey(rawDKey) || rawDKey;
+        dest[dKey] = dest[dKey] || {};
+        for (const rawMKey in dMap) {
+          const cItem = dMap[rawMKey];
+          if (!cItem || typeof cItem !== 'object') continue;
+          const mKey = resolveCanonicalProjectionMgrName(rawMKey) || String(rawMKey || '').toUpperCase().trim();
+          if (!mKey) continue;
+          const lItem = dest[dKey][mKey];
+          const cTs = cItem.updated_at ? (Date.parse(cItem.updated_at) || 0) : 0;
+          const lTs = (lItem && lItem.updated_at) ? (Date.parse(lItem.updated_at) || 0) : 0;
+          if (!lItem || !lItem.updated_at || (cTs > lTs) || (cTs === lTs && Number(cItem.amount) !== Number(lItem.amount))) {
+            dest[dKey][mKey] = cItem;
+            changed = true;
+          }
+        }
+      }
+      return changed;
+    }
+
+    function getActiveProjectionDateStr() {
+      if (currentTab === 'today-collection' && typeof getEffectivePortalDateStr === 'function') {
+        return getEffectivePortalDateStr('today-collection');
+      }
+      if (window.__currentActivePeriodDate) return window.__currentActivePeriodDate;
+      return getTodayFormattedStr();
+    }
 
     function initTodayProjections() {
       try {
         const saved = localStorage.getItem('shaha_today_manager_projections_v1');
         if (saved) {
-          todayManagerProjections = JSON.parse(saved) || {};
+          const parsed = JSON.parse(saved);
+          todayManagerProjections = {};
+          if (parsed && typeof parsed === 'object') {
+            mergeTodayProjectionPayload(todayManagerProjections, parsed);
+          }
         }
       } catch(e) {
         todayManagerProjections = {};
@@ -11272,86 +11758,173 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     function getTodayProjectionForManager(dateStr, mgrName) {
       if (!dateStr || !mgrName) return { amount: 0, notes: '', updated_at: '', updated_by: '' };
-      const d = todayManagerProjections[dateStr];
+      const normDate = normalizeProjectionDateKey(dateStr);
+      const d = todayManagerProjections[normDate] || todayManagerProjections[dateStr];
       if (!d) return { amount: 0, notes: '', updated_at: '', updated_by: '' };
       const clean = s => String(s || '').toUpperCase().trim();
       const mClean = clean(mgrName);
+      const canonName = resolveCanonicalProjectionMgrName(mgrName);
+      if (d[canonName]) return d[canonName];
       if (d[mClean]) return d[mClean];
+      const targetRk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(mgrName) : '';
+      let best = null;
+      let bestTs = -1;
       for (const k in d) {
-        if (clean(k) === mClean || clean(k).includes(mClean) || mClean.includes(clean(k))) {
-          return d[k];
+        const kClean = clean(k);
+        const kCanon = resolveCanonicalProjectionMgrName(k);
+        const kRk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(k) : '';
+        const isMatch = (kClean === mClean) ||
+          (kCanon && canonName && kCanon === canonName) ||
+          (targetRk && kRk && targetRk === kRk) ||
+          (typeof isOfficerUnderManager === 'function' && isOfficerUnderManager({ manager: k }, mgrName));
+        if (isMatch && d[k]) {
+          const ts = d[k].updated_at ? (Date.parse(d[k].updated_at) || 0) : 0;
+          if (ts >= bestTs) {
+            best = d[k];
+            bestTs = ts;
+          }
         }
       }
-      return { amount: 0, notes: '', updated_at: '', updated_by: '' };
+      return best || { amount: 0, notes: '', updated_at: '', updated_by: '' };
     }
 
     async function loadTodayProjectionsFromCloud() {
-      if (!supabaseClient) return;
+      if (!supabaseClient) return false;
       try {
+        _lastTodayProjFetchAt = Date.now();
         const { data, error } = await supabaseClient
           .from('bank_transactions')
-          .select('id, narration, updated_at')
-          .eq('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS')
+          .select('id, ref_no, narration, updated_at')
+          .like('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS%')
           .order('updated_at', { ascending: false, nullsFirst: false })
-          .order('id', { ascending: false })
-          .limit(1);
+          .order('id', { ascending: false });
 
-        if (!error && data && data.length > 0 && data[0].narration) {
-          const cloudProjections = JSON.parse(data[0].narration);
-          if (cloudProjections && typeof cloudProjections === 'object') {
-            for (const dKey in cloudProjections) {
-              todayManagerProjections[dKey] = todayManagerProjections[dKey] || {};
-              for (const mKey in cloudProjections[dKey]) {
-                const cItem = cloudProjections[dKey][mKey];
-                const lItem = todayManagerProjections[dKey][mKey];
-                // "ye process her ek manager karega admin nhi"
-                // Every manager owns their team's today projection; latest manager timestamp wins
-                if (!lItem || !lItem.updated_at || (cItem && cItem.updated_at && cItem.updated_at >= lItem.updated_at)) {
-                  todayManagerProjections[dKey][mKey] = cItem;
+        if (!error && Array.isArray(data) && data.length > 0) {
+          let anyChanged = false;
+          for (const row of data) {
+            if (!row || !row.narration) continue;
+            try {
+              const cloudProjections = JSON.parse(row.narration);
+              if (cloudProjections && typeof cloudProjections === 'object') {
+                if (mergeTodayProjectionPayload(todayManagerProjections, cloudProjections)) {
+                  anyChanged = true;
                 }
               }
-            }
+            } catch(_) {}
+          }
+          if (anyChanged) {
             localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
           }
+          return anyChanged;
         }
       } catch(e) {
         console.warn('Error loading today projections from cloud:', e);
       }
+      return false;
+    }
+
+    async function refreshTodayProjectionsOnView(force = false) {
+      if (!supabaseClient) return false;
+      if (!force && (Date.now() - _lastTodayProjFetchAt) < 4000) return false;
+      return await loadTodayProjectionsFromCloud();
     }
 
     async function saveTodayProjectionToCloud(dateStr, mgrName, amount, notes = '') {
-      const clean = s => String(s || '').toUpperCase().trim();
-      const mClean = clean(mgrName);
-      if (!dateStr || !mClean) return false;
+      const normDate = normalizeProjectionDateKey(dateStr);
+      const mClean = resolveCanonicalProjectionMgrName(mgrName);
+      if (!normDate || !mClean) return false;
 
-      todayManagerProjections[dateStr] = todayManagerProjections[dateStr] || {};
+      todayManagerProjections[normDate] = todayManagerProjections[normDate] || {};
       // "ye process her ek manager karega admin nhi"
-      const updater = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || mgrName;
+      const updater = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || mClean;
+      const nowIso = new Date().toISOString();
       const record = {
         amount: Math.max(0, Number(amount) || 0),
         notes: String(notes || '').trim(),
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
         updated_by: updater,
         managerCommitted: true
       };
-      todayManagerProjections[dateStr][mClean] = record;
+      todayManagerProjections[normDate][mClean] = record;
       localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
 
       if (supabaseClient) {
         try {
-          const { data } = await supabaseClient
+          const sMk = (typeof getManagerStorageKey === 'function')
+            ? getManagerStorageKey(mClean)
+            : mClean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+          const partRef = `SYS_TODAY_MANAGER_PROJECTIONS_${sMk}`;
+
+          // 1. Save manager's dedicated isolated partition row (conflict-free when managers save concurrently)
+          const { data: partData } = await supabaseClient
             .from('bank_transactions')
-            .select('id')
-            .eq('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS')
+            .select('id, narration, updated_at')
+            .eq('ref_no', partRef)
             .order('updated_at', { ascending: false, nullsFirst: false })
             .order('id', { ascending: false })
             .limit(1);
 
-          if (data && data.length > 0) {
+          const partPayload = {};
+          if (partData && partData.length > 0 && partData[0].narration) {
+            try {
+              const prevPart = JSON.parse(partData[0].narration);
+              if (prevPart && typeof prevPart === 'object') {
+                mergeTodayProjectionPayload(partPayload, prevPart);
+              }
+            } catch(_) {}
+          }
+          partPayload[normDate] = partPayload[normDate] || {};
+          partPayload[normDate][mClean] = record;
+
+          if (partData && partData.length > 0) {
             await supabaseClient
               .from('bank_transactions')
-              .update({ narration: JSON.stringify(todayManagerProjections), updated_at: new Date().toISOString() })
-              .eq('id', data[0].id);
+              .update({ narration: JSON.stringify(partPayload), updated_at: nowIso })
+              .eq('id', partData[0].id);
+          } else {
+            await supabaseClient
+              .from('bank_transactions')
+              .insert([{
+                bank_name: 'SYSTEM',
+                ref_no: partRef,
+                tx_date: '01-01-2026',
+                amount: 0,
+                narration: JSON.stringify(partPayload),
+                status: 'SYSTEM'
+              }]);
+          }
+
+          // 2. Fetch & merge ALL cloud projection rows before updating merged master SYS_TODAY_MANAGER_PROJECTIONS
+          const { data: allProjRows } = await supabaseClient
+            .from('bank_transactions')
+            .select('id, ref_no, narration, updated_at')
+            .like('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS%')
+            .order('updated_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false });
+
+          if (Array.isArray(allProjRows)) {
+            for (const row of allProjRows) {
+              if (!row || !row.narration) continue;
+              try {
+                const parsed = JSON.parse(row.narration);
+                if (parsed && typeof parsed === 'object') {
+                  mergeTodayProjectionPayload(todayManagerProjections, parsed);
+                }
+              } catch(_) {}
+            }
+          }
+          todayManagerProjections[normDate] = todayManagerProjections[normDate] || {};
+          todayManagerProjections[normDate][mClean] = record;
+          localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
+
+          const masterRows = Array.isArray(allProjRows)
+            ? allProjRows.filter(r => r && r.ref_no === 'SYS_TODAY_MANAGER_PROJECTIONS')
+            : [];
+          if (masterRows.length > 0) {
+            await supabaseClient
+              .from('bank_transactions')
+              .update({ narration: JSON.stringify(todayManagerProjections), updated_at: nowIso })
+              .eq('id', masterRows[0].id);
           } else {
             await supabaseClient
               .from('bank_transactions')
@@ -11364,6 +11937,7 @@ const CANONICAL_CALLER_DIRECTORY = {
                 status: 'SYSTEM'
               }]);
           }
+          _lastTodayProjFetchAt = Date.now();
           if (typeof notifyOtherSystemsLocal === 'function') notifyOtherSystemsLocal('SYS_TODAY_MANAGER_PROJECTIONS');
         } catch(e) {
           console.error('Failed to sync today projection to cloud:', e);
@@ -11382,7 +11956,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!modal) return;
 
       const dateInp = document.getElementById('today-proj-date');
-      const todayStr = getTodayFormattedStr();
+      const todayStr = getActiveProjectionDateStr();
       if (dateInp) dateInp.value = todayStr;
 
       const mgrSelect = document.getElementById('today-proj-manager');
@@ -11405,8 +11979,8 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
         allMgrs.sort((a, b) => a.name.localeCompare(b.name));
 
-        const isMgrRole = (currentRole === 'MANAGER');
-        const myName = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toUpperCase().trim();
+        const myIdent = (typeof getCurrentManagerIdentifier === 'function') ? getCurrentManagerIdentifier() : ((currentUser ? (currentUser.name || currentUser.username) : currentManager) || '');
+        const myRk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(myIdent) : '';
 
         allMgrs.forEach(m => {
           const opt = document.createElement('option');
@@ -11416,13 +11990,13 @@ const CANONICAL_CALLER_DIRECTORY = {
         });
 
         const cleanMatch = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const cleanMy = cleanMatch(myName);
-        let foundMyOpt = false;
+        const cleanMy = cleanMatch(myIdent);
         for (let i = 0; i < mgrSelect.options.length; i++) {
-          const optClean = cleanMatch(mgrSelect.options[i].value);
-          if (optClean === cleanMy || optClean.includes(cleanMy) || cleanMy.includes(optClean)) {
+          const val = mgrSelect.options[i].value;
+          const optClean = cleanMatch(val);
+          const optRk = (typeof resolveManagerUserKey === 'function') ? resolveManagerUserKey(val) : '';
+          if ((myRk && optRk && myRk === optRk) || optClean === cleanMy || optClean.includes(cleanMy) || cleanMy.includes(optClean)) {
             mgrSelect.selectedIndex = i;
-            foundMyOpt = true;
             break;
           }
         }
@@ -11448,12 +12022,13 @@ const CANONICAL_CALLER_DIRECTORY = {
       const amtInp = document.getElementById('today-proj-amount');
       const notesInp = document.getElementById('today-proj-notes');
       const lastUpdEl = document.getElementById('today-proj-last-updated');
+      const dateInp = document.getElementById('today-proj-date');
 
       const selMgr = mgrSelect ? mgrSelect.value : '';
       const br = getBranchForManager(selMgr);
       if (branchInp) branchInp.value = `${br}`;
 
-      const todayStr = getTodayFormattedStr();
+      const todayStr = (dateInp && dateInp.value.trim()) ? dateInp.value.trim() : getActiveProjectionDateStr();
       const existing = getTodayProjectionForManager(todayStr, selMgr);
 
       if (amtInp) amtInp.value = (existing && existing.amount > 0) ? existing.amount : '';
@@ -11478,6 +12053,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       const mgrSelect = document.getElementById('today-proj-manager');
       const amtInp = document.getElementById('today-proj-amount');
       const notesInp = document.getElementById('today-proj-notes');
+      const dateInp = document.getElementById('today-proj-date');
 
       const mgrName = mgrSelect ? mgrSelect.value : '';
       if (!mgrName) {
@@ -11492,13 +12068,13 @@ const CANONICAL_CALLER_DIRECTORY = {
         return;
       }
       const notes = notesInp ? notesInp.value.trim() : '';
-      const todayStr = getTodayFormattedStr();
+      const todayStr = (dateInp && dateInp.value.trim()) ? dateInp.value.trim() : getActiveProjectionDateStr();
 
       closeTodayProjectionModal();
       showToast(`Saving projection for ${mgrName}...`, 'info');
 
       await saveTodayProjectionToCloud(todayStr, mgrName, amount, notes);
-      renderTodayCollectionTab();
+      withPortalTabScope('today-collection', renderTodayCollectionTab);
       showToast(`Today's projection for ${mgrName} updated to ${formatCurrency(amount)} & live for everyone!`, 'success');
     }
 
@@ -12046,12 +12622,17 @@ const CANONICAL_CALLER_DIRECTORY = {
     // TAB SWITCHING LOGIC
     // ==========================================
     function refreshCompanySummaryForTab(targetTab, renderFn) {
-      const needsOct = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue() === 'OCTOBER' && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function');
+      const needsOct = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue(targetTab) === 'OCTOBER' && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function');
       const tasks = [];
       if (needsOct) tasks.push(loadOctoberPaidFileRecords());
+      if (targetTab === 'today-collection' && typeof refreshTodayProjectionsOnView === 'function') tasks.push(refreshTodayProjectionsOnView());
       if (isManagerOnlyView() && typeof loadCompanyCollectionData === 'function') tasks.push(loadCompanyCollectionData());
       if (tasks.length > 0) {
-        Promise.all(tasks).then(() => { if (currentTab === targetTab && typeof renderFn === 'function') renderFn(); }).catch(console.error);
+        Promise.all(tasks).then(() => {
+          if (currentTab === targetTab && typeof renderFn === 'function') {
+            withPortalTabScope(targetTab, renderFn);
+          }
+        }).catch(console.error);
       }
     }
 
@@ -12081,7 +12662,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (['today-collection', 'total-collection', 'branch-collection', 'manager-collection', 'sdlm-comparison', 'caller-targets', 'day-graph', 'mis-report', 'team-progress'].includes(tabId)) {
         if (typeof syncLiveCollectionFromPaidFile === 'function') {
           try {
-            syncLiveCollectionFromPaidFile(false, false);
+            withPortalTabScope(tabId, () => syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: tabId !== 'today-collection' }));
           } catch(syncErr) {
             console.error('Silent sync notice on switchTab:', syncErr);
           }
@@ -12119,52 +12700,56 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
 
       try {
-        if (tabId === 'dashboard') {
-          renderTop3Dashboard();
-        } else if (tabId === 'today-collection') {
-          renderTodayCollectionTab();
-          refreshCompanySummaryForTab('today-collection', renderTodayCollectionTab);
-        } else if (tabId === 'total-collection') {
-          renderTotalCollectionTab();
-        } else if (tabId === 'mis-report') {
-          renderLeaderboardMIS();
-        } else if (tabId === 'paid-file') {
-          if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
-          if (typeof populateOfficerDropdowns === 'function') populateOfficerDropdowns();
-          if (typeof updatePaidOfficerFilterDropdown === 'function') updatePaidOfficerFilterDropdown();
-          const pmSel = document.getElementById('paid-filter-month');
-          const pmVal = pmSel ? pmSel.value : 'CURRENT';
-          if ((pmVal === 'OCTOBER' || pmVal === 'ALL') && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function') {
-            loadOctoberPaidFileRecords().then(() => {
-              if (currentTab === 'paid-file') {
-                if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
-                renderPaidFileTable();
-              }
-            }).catch(() => renderPaidFileTable());
-          } else {
-            if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
-            renderPaidFileTable();
+        withPortalTabScope(tabId, () => {
+          if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
+          if (tabId === 'dashboard') {
+            renderTop3Dashboard();
+          } else if (tabId === 'today-collection') {
+            renderTodayCollectionTab();
+            refreshCompanySummaryForTab('today-collection', renderTodayCollectionTab);
+          } else if (tabId === 'total-collection') {
+            renderTotalCollectionTab();
+          } else if (tabId === 'mis-report') {
+            renderLeaderboardMIS();
+          } else if (tabId === 'paid-file') {
+            if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
+            if (typeof populateOfficerDropdowns === 'function') populateOfficerDropdowns();
+            if (typeof updatePaidOfficerFilterDropdown === 'function') updatePaidOfficerFilterDropdown();
+            const pmVal = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue('paid-file') : 'CURRENT';
+            if ((pmVal === 'OCTOBER' || pmVal === 'ALL') && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function') {
+              loadOctoberPaidFileRecords().then(() => {
+                if (currentTab === 'paid-file') {
+                  withPortalTabScope('paid-file', () => {
+                    if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
+                    renderPaidFileTable();
+                  });
+                }
+              }).catch(() => withPortalTabScope('paid-file', renderPaidFileTable));
+            } else {
+              if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
+              renderPaidFileTable();
+            }
+          } else if (tabId === 'branch-collection') {
+            renderBranchWiseCollection();
+            refreshCompanySummaryForTab('branch-collection', renderBranchWiseCollection);
+          } else if (tabId === 'manager-collection') {
+            renderManagerWiseCollection();
+            refreshCompanySummaryForTab('manager-collection', renderManagerWiseCollection);
+          } else if (tabId === 'sdlm-comparison') {
+            renderSdlmComparisonTab();
+          } else if (tabId === 'caller-targets') {
+            renderCallerTargetsTab();
+          } else if (tabId === 'day-graph') {
+            renderDayGraphTab();
+          } else if (tabId === 'team-progress') {
+            renderTeamProgressTab();
+          } else if (tabId === 'admin-permissions') {
+            if (role === 'ADMIN') {
+              syncCredentialsWithCloud().then(() => renderUserManagerTable()).catch(console.error);
+              renderUserManagerTable();
+            }
           }
-        } else if (tabId === 'branch-collection') {
-          renderBranchWiseCollection();
-          refreshCompanySummaryForTab('branch-collection', renderBranchWiseCollection);
-        } else if (tabId === 'manager-collection') {
-          renderManagerWiseCollection();
-          refreshCompanySummaryForTab('manager-collection', renderManagerWiseCollection);
-        } else if (tabId === 'sdlm-comparison') {
-          renderSdlmComparisonTab();
-        } else if (tabId === 'caller-targets') {
-          renderCallerTargetsTab();
-        } else if (tabId === 'day-graph') {
-          renderDayGraphTab();
-        } else if (tabId === 'team-progress') {
-          renderTeamProgressTab();
-        } else if (tabId === 'admin-permissions') {
-          if (role === 'ADMIN') {
-            syncCredentialsWithCloud().then(() => renderUserManagerTable()).catch(console.error);
-            renderUserManagerTable();
-          }
-        }
+        });
       } catch (tabErr) {
         console.error(`Error rendering tab ${tabId}:`, tabErr);
       }
@@ -12993,7 +13578,33 @@ const CANONICAL_CALLER_DIRECTORY = {
         ? ((typeof formatCallerDisplayName === 'function' ? formatCallerDisplayName(scopeCallerRaw) : scopeCallerRaw).toUpperCase().trim())
         : '';
 
-      const recs = (typeof paidFileRecords !== 'undefined' && Array.isArray(paidFileRecords)) ? paidFileRecords : [];
+      const ownRecs = (typeof paidFileRecords !== 'undefined' && Array.isArray(paidFileRecords)) ? paidFileRecords : [];
+      let recs = ownRecs;
+      if (typeof isManagerOnlyView === 'function' && isManagerOnlyView()) {
+        let coRecs = (typeof companyView !== 'undefined' && companyView && Array.isArray(companyView.allRecordsSummary))
+          ? companyView.allRecordsSummary
+          : null;
+        if (!coRecs) {
+          try {
+            const cachedRecs = JSON.parse(localStorage.getItem('shaha_company_view_recs_cache') || 'null');
+            if (Array.isArray(cachedRecs)) coRecs = cachedRecs;
+          } catch (_) {}
+        }
+        if (Array.isArray(coRecs) && coRecs.length > 0) {
+          const mergedMap = new Map();
+          coRecs.forEach((r, idx) => {
+            if (!r) return;
+            const k = (typeof getPaidRecUniqKey === 'function') ? getPaidRecUniqKey(r, idx) : String((r.id !== undefined && r.id !== null) ? r.id : idx);
+            if (k) mergedMap.set(k, r);
+          });
+          ownRecs.forEach((r, idx) => {
+            if (!r) return;
+            const k = (typeof getPaidRecUniqKey === 'function') ? getPaidRecUniqKey(r, idx) : String((r.id !== undefined && r.id !== null) ? r.id : idx);
+            if (k) mergedMap.set(k, r);
+          });
+          recs = Array.from(mergedMap.values());
+        }
+      }
       let sumAmt = 0;
       let fallbackCases = 0;
       const seenCusts = new Set();
@@ -13646,8 +14257,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         return;
       }
       initSdlmOctoberCache();
-      const periodInp = document.getElementById('leaderboard-period-input');
-      const todayStr = (periodInp && periodInp.value.trim()) ? periodInp.value.trim() : getTodayFormattedStr();
+      const todayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('sdlm-comparison') : getTodayFormattedStr();
       const sdlmDateStr = getSameDayLastMonthDate(todayStr);
 
       const dateInp = document.getElementById('sdlm-modal-input-date');
@@ -13682,8 +14292,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       const badge = document.getElementById('sdlm-saved-count-badge');
       if (!tbody) return;
 
-      const periodInp = document.getElementById('leaderboard-period-input');
-      const activeTodayStr = (periodInp && periodInp.value.trim()) ? periodInp.value.trim() : getTodayFormattedStr();
+      const activeTodayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('sdlm-comparison') : getTodayFormattedStr();
       const sdlmRefStr = getSameDayLastMonthDate(activeTodayStr);
       const pRef = parseDateParts(sdlmRefStr);
 
@@ -14388,7 +14997,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     // SDLM COMPARISON TAB DYNAMIC RENDERER
     // ==========================================
     function renderSdlmComparisonTab() {
-      return withCompanyView(() => _renderSdlmComparisonTab());
+      return withPortalTabScope('sdlm-comparison', () => withCompanyView(() => _renderSdlmComparisonTab()));
     }
 
     function _renderSdlmComparisonTab() {
@@ -14399,11 +15008,13 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!mgrTbody || !branchTbody) return;
 
       calculateLeaderboard();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
-      // Today Date Input & Matching SDLM Date
+      // Today Date Input & Matching SDLM Date scoped strictly to sdlm-comparison tab
       const dateInp = document.getElementById('sdlm-comp-today-date-input');
-      const todayDateStr = (dateInp && dateInp.value.trim()) ? dateInp.value.trim() : getTodayFormattedStr();
-      if (dateInp && !dateInp.value) dateInp.value = todayDateStr;
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('sdlm-comparison') : getTodayFormattedStr();
+      if (dateInp && document.activeElement !== dateInp && dateInp.value !== todayDateStr) dateInp.value = todayDateStr;
+      if (typeof syncTabDatePillUi === 'function') syncTabDatePillUi('sdlm-comparison', todayDateStr);
 
       const sdlmDateStr = getSameDayLastMonthDate(todayDateStr);
 
@@ -14987,7 +15598,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         window.addEventListener('resize', () => {
           if (currentTab === 'sdlm-comparison' && window.__cachedSdlmCurveParams) {
             const p = window.__cachedSdlmCurveParams;
-            renderSdlmComparisonCurve(p.todayDateStr, p.sdlmDateStr, p.isMgrViewer, p.myMgrName);
+            withPortalTabScope('sdlm-comparison', () => renderSdlmComparisonCurve(p.todayDateStr, p.sdlmDateStr, p.isMgrViewer, p.myMgrName));
           }
         });
       }
@@ -15606,8 +16217,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         showToast('SheetJS library is loading, please try again.', 'error');
         return;
       }
-      const dateInp = document.getElementById('sdlm-comp-today-date-input');
-      const todayDateStr = (dateInp && dateInp.value.trim()) ? dateInp.value.trim() : getTodayFormattedStr();
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('sdlm-comparison') : getTodayFormattedStr();
       const sdlmDateStr = getSameDayLastMonthDate(todayDateStr);
 
       const wb = XLSX.utils.book_new();
@@ -15718,13 +16328,13 @@ const CANONICAL_CALLER_DIRECTORY = {
     // TODAY COLLECTION TAB DYNAMIC RENDERER (TODAY-ONLY)
     // ==========================================
     function renderTodayCollectionTab() {
-      return withCompanyView(isGlobal => renderTodayCollectionTabWith(isGlobal));
+      return withPortalTabScope('today-collection', () => withCompanyView(isGlobal => renderTodayCollectionTabWith(isGlobal)));
     }
 
     function renderTodayCollectionTabWith(isGlobalViewer) {
       const recs = getRoleScopedPaidRecords();
 
-      const todayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+      const todayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('today-collection') : getTodayFormattedStr();
       const isOctSdlmOnly = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue() === 'OCTOBER' && recs.length === 0);
       const todayRecs = recs.filter(r => isSameDate(r.pay_date, todayStr));
       const myMgrIdentifier = isGlobalViewer ? '' : getCurrentManagerIdentifier();
@@ -15767,8 +16377,12 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (todayCountEl) todayCountEl.innerText = `${todayUniqueCasesCount} ${todayUniqueCasesCount === 1 ? 'Case' : 'Cases'}`;
       const todayDateEl = document.getElementById('today-tab-today-date');
       if (todayDateEl) todayDateEl.innerText = todayStr;
-      const dateBadge = document.getElementById('today-tab-date-badge');
-      if (dateBadge) dateBadge.innerText = todayStr;
+      if (typeof syncTabDatePillUi === 'function') {
+        syncTabDatePillUi('today-collection', todayStr);
+      } else {
+        const dateBadge = document.getElementById('today-tab-date-badge');
+        if (dateBadge && document.activeElement !== dateBadge) dateBadge.innerText = todayStr;
+      }
 
       // ==============================================================
       // 0. COMPUTE SAME DAY LAST MONTH (SDLM) - STRICTLY SINGLE DAY
@@ -15863,13 +16477,10 @@ const CANONICAL_CALLER_DIRECTORY = {
 
       const isAdminOrMgmt = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
       const isManagerRole = (currentRole === 'MANAGER');
-      const myMgrScopeKey = !isAdminOrMgmt ? resolveManagerUserKey(getCurrentManagerIdentifier()) : '';
-      const managersToProcess = !isAdminOrMgmt
-        ? managersList.filter(m => {
-            const rk = resolveManagerUserKey(m.name) || resolveManagerUserKey(m.key) || getManagerStorageKey(m.name);
-            return isOfficerUnderManager({ manager: m.name }, getCurrentManagerIdentifier()) || (myMgrScopeKey && rk === myMgrScopeKey);
-          })
-        : managersList;
+      const myMgrIdent = getCurrentManagerIdentifier();
+      const myMgrScopeKey = !isAdminOrMgmt ? resolveManagerUserKey(myMgrIdent) : '';
+      // Every user (Admin, Senior Management, Backend & all Managers) sees ALL managers' today projections
+      const managersToProcess = managersList;
 
       const drrDaysRemaining = (typeof getMisDrrDaysRemaining === 'function') ? getMisDrrDaysRemaining() : 1;
       let grandProjection = 0;
@@ -16031,14 +16642,20 @@ const CANONICAL_CALLER_DIRECTORY = {
           projFootEl.title = `All ${mgrRowsData.length} managers sum · Gap: ${formatCurrency(grandGap)}`;
         }
       } else {
-        // MANAGER: Displays their own team's today projection
-        const myMgrLc = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
-        const myRow = mgrRowsData.find(m => myMgrLc === m.name.toLowerCase() || myMgrLc === m.key.toLowerCase());
+        // MANAGER: Displays their own team's today projection in hero KPI card (with Company Sum noted)
+        const isMgrRowMatch = (m) => {
+          const rk = resolveManagerUserKey(m.name) || resolveManagerUserKey(m.key) || getManagerStorageKey(m.name);
+          return (myMgrScopeKey && rk && rk === myMgrScopeKey) || isOfficerUnderManager({ manager: m.name }, myMgrIdent);
+        };
+        const myRow = mgrRowsData.find(isMgrRowMatch);
         const myProj = myRow ? myRow.projection : 0;
         const myAch = myRow ? myRow.achieved : 0;
         const myGapVal = myRow ? myRow.gap : 0;
 
-        if (projTitleEl) projTitleEl.innerText = "Today's projection";
+        if (projTitleEl) {
+          projTitleEl.innerText = "Today's projection";
+          projTitleEl.title = `My Team: ${formatCurrency(myProj)} · All Managers Total: ${formatCurrency(grandProjection)}`;
+        }
         if (projValEl) projValEl.innerText = formatCurrency(myProj);
         if (projChipEl) {
           projChipEl.innerText = `${myAch}% Achieved`;
@@ -16063,27 +16680,29 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         }
         if (projFootEl) {
-          projFootEl.innerHTML = `Gap: <b id="today-tab-proj-gap" class="num font-semibold" style="color: ${myGapVal === 0 && myProj > 0 ? 'var(--good)' : 'var(--bad)'};">${myGapVal === 0 && myProj > 0 ? 'Target hit' : (myProj === 0 ? 'Click Update to set' : formatCurrency(myGapVal) + ' remaining')}</b>`;
+          const coNote = grandProjection > 0 ? ` · Co: ${formatCurrency(grandProjection)}` : '';
+          projFootEl.innerHTML = `Gap: <b id="today-tab-proj-gap" class="num font-semibold" style="color: ${myGapVal === 0 && myProj > 0 ? 'var(--good)' : 'var(--bad)'};">${myGapVal === 0 && myProj > 0 ? 'Target hit' : (myProj === 0 ? 'Click Update to set' : formatCurrency(myGapVal) + ' remaining')}</b>${coNote}`;
+          projFootEl.title = `All ${mgrRowsData.length} managers total projection: ${formatCurrency(grandProjection)}`;
         }
       }
 
-      // 3. RENDER MANAGER TODAY PROJECTION TABLE
+      // 3. RENDER MANAGER TODAY PROJECTION TABLE (VISIBLE TO EVERYONE)
       const projTbody = document.getElementById('today-tab-proj-tbody');
       const projTfoot = document.getElementById('today-tab-proj-tfoot');
       const projBadge = document.getElementById('today-tab-proj-summary-badge');
-      if (projBadge) projBadge.innerText = isManagerRole ? `${mgrRowsData.length} Manager${mgrRowsData.length === 1 ? '' : 's'}` : `${mgrRowsData.length} Managers`;
+      if (projBadge) projBadge.innerText = `${mgrRowsData.length} ${mgrRowsData.length === 1 ? 'Manager' : 'Managers'}`;
 
       if (projTbody) {
         if (mgrRowsData.length === 0) {
           projTbody.innerHTML = `<tr><td colspan="${isAdminOrMgmt ? 8 : 9}" class="p-6 text-center text-slate-400">No managers found.</td></tr>`;
         } else {
-          const myMgrLc = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
-
           projTbody.innerHTML = mgrRowsData.map((m, idx) => {
-            const isMyTeam = isManagerRole && (myMgrLc === m.name.toLowerCase() || myMgrLc === m.key.toLowerCase());
+            const rowRk = resolveManagerUserKey(m.name) || resolveManagerUserKey(m.key) || getManagerStorageKey(m.name);
+            const isMyTeam = isManagerRole && ((myMgrScopeKey && rowRk && rowRk === myMgrScopeKey) || isOfficerUnderManager({ manager: m.name }, myMgrIdent));
             const rowHighlight = isMyTeam ? 'background: rgba(23, 67, 117, 0.04); font-weight: 600;' : '';
             const achStyle = getAchievedBgColor(m.achieved);
             const clampBar = Math.min(100, Math.max(0, m.achieved));
+            const updTimeTitle = m.updated_at ? `Updated by ${m.updated_by || m.name} at ${new Date(m.updated_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : '';
 
             const actionCellHtml = !isAdminOrMgmt ? `
               <td class="p-2.5 text-center">
@@ -16122,7 +16741,7 @@ const CANONICAL_CALLER_DIRECTORY = {
                 <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #b45309;" title="DRR Needed: ${formatCurrency(m.drr)} / day (Month Balance: ${formatCurrency(m.balance)} · ${drrDaysRemaining}d remaining)">
                   ${m.drr > 0 ? formatCurrency(m.drr) : '<span class="text-slate-400 font-normal text-xs">₹0</span>'}
                 </td>
-                <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #174375;">
+                <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #174375;" title="${escHtml(updTimeTitle)}">
                   ${m.projection > 0 ? formatCurrency(m.projection) : '<span class="text-slate-400 font-normal text-xs">₹0 <i class="text-[10px]">(Not set)</i></span>'}
                 </td>
                 <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: var(--good);">
@@ -16154,7 +16773,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           : Math.round(grandMonthBalance / Math.max(1, drrDaysRemaining));
         projTfoot.innerHTML = `
           <tr style="background: var(--raised-2); border-top: 2px solid var(--line); color: var(--ink);">
-            <td colspan="3" class="p-2.5 text-left font-black uppercase tracking-wider" style="color: var(--ink);">${isManagerRole ? 'MY TEAM TOTAL' : `GRAND TOTAL (${mgrRowsData.length} MANAGERS)`}</td>
+            <td colspan="3" class="p-2.5 text-left font-black uppercase tracking-wider" style="color: var(--ink);">GRAND TOTAL (${mgrRowsData.length} MANAGERS)</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #b45309;" title="Company Total DRR Needed: ${drrDaysRemaining} working days remaining (Balance: ${formatCurrency(grandMonthBalance)})">${formatCurrency(grandNetDrr)}</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: #174375;">${formatCurrency(grandProjection)}</td>
             <td class="p-2.5 text-right font-mono num font-black text-sm" style="color: var(--good);">${formatCurrency(grandTodayCollected)}</td>
@@ -16189,7 +16808,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     // TOTAL COLLECTION TAB (1-31 TOTAL OVERVIEW)
     // ==========================================
     function renderTotalCollectionTab() {
-      return withCompanyView(() => _renderTotalCollectionTab());
+      return withPortalTabScope('total-collection', () => withCompanyView(() => _renderTotalCollectionTab()));
     }
 
     function buildTotalCollectionMonthOfficersSnapshot(baseOfficers, scopedPaidRecs, effectivePeriodStr) {
@@ -16293,6 +16912,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function _renderTotalCollectionTab() {
+      return withPortalTabScope('total-collection', () => {
       if (typeof purgeStaleDuplicatePaidRecords === 'function') purgeStaleDuplicatePaidRecords();
       const top3Grid = document.getElementById('total-top3-grid');
       const pfTbodyCheck = document.getElementById('total-portfolio-tbody');
@@ -16300,22 +16920,16 @@ const CANONICAL_CALLER_DIRECTORY = {
 
       calculateLeaderboard();
       if (typeof updateTotalTabMonthDropdown === 'function') updateTotalTabMonthDropdown();
-      const monthSelVal = document.getElementById('total-tab-month-select') ? document.getElementById('total-tab-month-select').value : 'CURRENT';
+      const monthSelVal = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue('total-collection') : 'CURRENT';
       const drrDays = (typeof getMisDrrDaysRemaining === 'function') ? getMisDrrDaysRemaining() : 1;
-      const periodInp = document.getElementById('leaderboard-period-input');
-      const livePeriodStr = (periodInp && periodInp.value.trim()) ? periodInp.value.trim() : getTodayFormattedStr();
-      let periodStr = livePeriodStr;
-      if (monthSelVal !== 'CURRENT' && typeof getTargetYearMonthForFilter === 'function') {
-        const ym = getTargetYearMonthForFilter(monthSelVal);
-        if (ym && ym.y && ym.m) {
-          const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-          const lastDay = new Date(ym.y, ym.m, 0).getDate();
-          periodStr = `${String(lastDay).padStart(2, '0')}-${monthsShort[ym.m - 1]}-${ym.y}`;
-        }
-      }
+      const periodStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('total-collection') : getTodayFormattedStr();
 
-      const periodBadge = document.getElementById('total-tab-period-badge');
-      if (periodBadge) periodBadge.innerText = periodStr;
+      if (typeof syncTabDatePillUi === 'function') {
+        syncTabDatePillUi('total-collection', periodStr);
+      } else {
+        const periodBadge = document.getElementById('total-tab-period-badge');
+        if (periodBadge && document.activeElement !== periodBadge) periodBadge.innerText = periodStr;
+      }
 
       const isGlobalTotalView = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
       const myTotalMgrName = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
@@ -16967,6 +17581,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       renderTotalAchievedCallersTable(pureCallersList, isGlobalTotalView);
 
       if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+      });
     }
 
     function normalizeTotalAchievedFilter(val) {
@@ -17250,19 +17865,20 @@ const CANONICAL_CALLER_DIRECTORY = {
         });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(t3Rows), 'Top 3 Overall');
       }
+      const totalTabPeriodStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('total-collection') : getTodayFormattedStr();
       if (exitedStaff.length > 0) {
-        const periodLabel = (document.getElementById('leaderboard-period-input') && document.getElementById('leaderboard-period-input').value.trim()) || getTodayFormattedStr();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildMisExcelRows(exitedStaff, 'LEFT & RESIGNED STAFF REPORT - SHAHA FINLEASE PVT LTD', periodLabel, drrDays)), 'Left & Resigned Staff');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildMisExcelRows(exitedStaff, 'LEFT & RESIGNED STAFF REPORT - SHAHA FINLEASE PVT LTD', totalTabPeriodStr, drrDays)), 'Left & Resigned Staff');
       }
-      XLSX.writeFile(wb, `Total_Summary_${getTodayFormattedStr().replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
+      XLSX.writeFile(wb, `Total_Summary_${totalTabPeriodStr.replace(/[^a-zA-Z0-9]/g, '_')}.xlsx`);
       showToast('Exported Portfolio Wise, Top 3 & Left/Resigned Summary Excel!', 'success');
     }
 
     function renderDayGraphTab() {
-      return withCompanyView(() => {
-        renderCollectionLineChart('daygraph-chart-host', (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords() : paidFileRecords) || []);
+      return withPortalTabScope('day-graph', () => withCompanyView(() => {
+        if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
+        renderCollectionLineChart('daygraph-chart-host', (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords('day-graph') : paidFileRecords) || []);
         if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
-      });
+      }));
     }
 
     // Day wise line chart, shared by the Day wise graph tab and Overview.
@@ -17298,9 +17914,9 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (reset) c.range = null;
       else if (f && t && f.value && t.value) c.range = f.value <= t.value ? { from: f.value, to: t.value } : { from: t.value, to: f.value };
       if (hostId === 'daygraph-chart-host' && typeof withCompanyView === 'function') {
-        withCompanyView(() => renderCollectionLineChart(hostId, (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords() : paidFileRecords) || c.recs, true));
+        withPortalTabScope('day-graph', () => withCompanyView(() => renderCollectionLineChart(hostId, (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords('day-graph') : paidFileRecords) || c.recs, true)));
       } else {
-        renderCollectionLineChart(hostId, c.recs, true);
+        withPortalTabScope('dashboard', () => renderCollectionLineChart(hostId, c.recs, true));
       }
     }
 
@@ -17309,13 +17925,15 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function renderCollectionLineChart(hostId, recs, keepTarget) {
+      const targetTab = hostId === 'daygraph-chart-host' ? 'day-graph' : 'dashboard';
+      return withPortalTabScope(targetTab, () => {
       const c = CHARTS[hostId];
       const host = document.getElementById(hostId);
       if (!c || !host) return;
       const statsEl = document.getElementById(c.statsId);
       c.recs = getRoleScopedPaidRecords(recs || []);
 
-      const effDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+      const effDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr(targetTab) : getTodayFormattedStr();
       const ep = parseDateParts(effDateStr);
       const now = new Date();
       const y = (ep && ep.y) ? ep.y : now.getFullYear();
@@ -17467,6 +18085,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           }, 150);
         });
       }
+      });
     }
 
     function renderDayGraphWeekdayChart(recs, from, to) {
@@ -18137,8 +18756,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         branchData[b].target += getAssignedManagerTarget(mgr.name);
       });
 
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('today-collection') : getTodayFormattedStr();
 
       // Accumulate active caller counts per branch (pure callers only, excluding managers)
       const activeOfficers = (typeof getAuthoritativeOfficersList === 'function' ? getAuthoritativeOfficersList() : getAllCompanyOfficersReadOnly()).filter(o => !isCallerExited(o) && !isManagerEntityRow(o));
@@ -18321,8 +18939,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       });
 
       // Authoritative manager totals sync from paidFileRecords (Admin/Senior Management/Backend) or companyView.managerTotals (Manager)
-      const periodInp = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInp && periodInp.value.trim()) ? periodInp.value.trim() : getTodayFormattedStr();
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('today-collection') : getTodayFormattedStr();
       let mgrTotals = null;
       if (!isManagerOnlyView() && typeof computeManagerTotalsFromPaidRecords === 'function') {
         mgrTotals = computeManagerTotalsFromPaidRecords(getRoleScopedPaidRecords(), todayDateStr, getAllCompanyOfficersReadOnly());
@@ -19828,6 +20445,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     // RENDER PAID FILE TABLE
     // ==========================================
     function renderPaidFileTable() {
+      return withPortalTabScope('paid-file', () => {
       const tbody = document.getElementById('paid-file-tbody');
       const tfoot = document.getElementById('paid-file-tfoot');
       const countEl = document.getElementById('nav-paid-count');
@@ -19835,7 +20453,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!tbody) return;
 
       if (typeof updatePaidMonthFilterDropdown === 'function') updatePaidMonthFilterDropdown();
-      const monthFilter = document.getElementById('paid-filter-month') ? document.getElementById('paid-filter-month').value : 'CURRENT';
+      const monthFilter = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue('paid-file') : (document.getElementById('paid-filter-month') ? document.getElementById('paid-filter-month').value : 'CURRENT');
       let activePaidRecords = (typeof getPaidRecordsForMonthFilter === 'function')
         ? getPaidRecordsForMonthFilter(monthFilter)
         : paidFileRecords;
@@ -20080,6 +20698,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
 
       safeCreateIcons();
+      });
     }
 
     // ==========================================
@@ -20278,10 +20897,10 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!filtDate) return;
       const curVal = filtDate.value;
 
-      const todayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+      const todayStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('paid-file') : getTodayFormattedStr();
       const dateCounts = {};
 
-      const monthFilter = document.getElementById('paid-filter-month') ? document.getElementById('paid-filter-month').value : 'CURRENT';
+      const monthFilter = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue('paid-file') : (document.getElementById('paid-filter-month') ? document.getElementById('paid-filter-month').value : 'CURRENT');
       const sourceForDates = (typeof getPaidRecordsForMonthFilter === 'function')
         ? getPaidRecordsForMonthFilter(monthFilter)
         : (paidFileRecords || []);
@@ -20645,7 +21264,8 @@ const CANONICAL_CALLER_DIRECTORY = {
           });
         }
 
-        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
+        const rawBrForYm = (typeof getPaidRecordsForMonthFilter === 'function') ? getPaidRecordsForMonthFilter(isOctTarget ? 'OCTOBER' : ym) : undefined;
+        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords(rawBrForYm) : [];
         ownRecs.forEach(r => accumulatePaidRecordByBranch(out, r, todayDateStr, nonBr, { totalsOnly: true }));
         return out;
       }
@@ -20683,7 +21303,8 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
         }
 
-        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords() : [];
+        const rawMgrForYm = (typeof getPaidRecordsForMonthFilter === 'function') ? getPaidRecordsForMonthFilter(isOctTarget ? 'OCTOBER' : ym) : undefined;
+        const ownRecs = (typeof getRoleScopedPaidRecords === 'function') ? getRoleScopedPaidRecords(rawMgrForYm) : [];
         const ownTotals = computeManagerTotalsFromPaidRecords(ownRecs, todayDateStr, [], true);
         for (const mk in ownTotals) {
           if (!out[mk]) out[mk] = { aoy: 0, today: 0 };
@@ -20706,19 +21327,47 @@ const CANONICAL_CALLER_DIRECTORY = {
     var companyView = null;
     let _companyViewFetchedAt = 0;
     let _companyViewFetchedMgr = '';
+    let _companyViewInFlight = null;
+    let _companyViewInFlightMgr = '';
     async function loadCompanyCollectionData(force = false) {
       if (!isManagerOnlyView()) {
         companyView = null;
         return;
       }
       const myMgrIdentCheck = getCurrentManagerIdentifier();
-      if (!force && companyView && _companyViewFetchedMgr === myMgrIdentCheck && (Date.now() - _companyViewFetchedAt) < 120000) {
+      if (!force && companyView && _companyViewFetchedMgr === myMgrIdentCheck &&
+          Array.isArray(companyView.others) && companyView.others.length > 0 &&
+          Array.isArray(companyView.allRecordsSummary) &&
+          (Date.now() - _companyViewFetchedAt) < 120000) {
         return companyView;
       }
+      if (!force && _companyViewInFlight && _companyViewInFlightMgr === myMgrIdentCheck) {
+        return _companyViewInFlight;
+      }
+      const runFetch = (async () => {
       try {
         const clean = s => String(s || '').toUpperCase().trim();
         const keyOf = o => `${getManagerStorageKey((o && o.manager) || '')}_${clean(o && o.name)}`;
         const parse = row => { try { const v = JSON.parse(row && row.narration); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+        const stripPaidNonPii = (r) => {
+          if (!r || typeof r !== 'object') return null;
+          const ts = (typeof getPaidRecTs === 'function' ? getPaidRecTs(r) : 0) || (r.updated_at ? (Date.parse(r.updated_at) || 0) : 0);
+          const out = {
+            id: r.id,
+            pay_date: r.pay_date,
+            pay_ym: r.pay_ym,
+            amount: Number(r.amount) || 0,
+            manager: r.manager || '',
+            officer: r.officer || '',
+            branch: r.branch || '',
+            deleted: Boolean(r.deleted),
+            _updatedAt: ts
+          };
+          if (Array.isArray(r.splits) && r.splits.length > 0) {
+            out.splits = r.splits.map(sp => sp ? ({ officer: sp.officer || '', manager: sp.manager || '', amount: Number(sp.amount) || 0 }) : null).filter(Boolean);
+          }
+          return out;
+        };
 
         const myMgrIdent = getCurrentManagerIdentifier();
         const officers = [];
@@ -20727,6 +21376,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         (leaderboardOfficers || []).forEach(o => {
           if (!o || !o.name || isOfficerTombstoned(o) || isManagerName(o.name)) return;
           if (o.manager && isUserDeleted(o.manager)) return;
+          if (!isOfficerUnderManager(o, myMgrIdent)) return;
           const k = keyOf(o);
           if (!seen.has(k)) {
             seen.add(k);
@@ -20743,32 +21393,52 @@ const CANONICAL_CALLER_DIRECTORY = {
           const k = keyOf(o);
           const cName = clean(o.name);
           const sMk = getManagerStorageKey(o.manager || '');
-          if (!seen.has(k)) {
+          const sEmp = o.emp_code ? String(o.emp_code).trim() : '';
+          let idx = -1;
+          if (seen.has(k)) {
+            idx = officers.findIndex((e, i) => i >= ownCount && (keyOf(e) === k || (clean(e.name) === cName && getManagerStorageKey(e.manager || '') === sMk)));
+          } else {
+            idx = officers.findIndex((e, i) => {
+              if (i < ownCount || !e) return false;
+              if (getManagerStorageKey(e.manager || '') !== sMk) return false;
+              if (sEmp && e.emp_code && String(e.emp_code).trim() === sEmp) return true;
+              return (typeof isOfficerMatch === 'function' && isOfficerMatch(e, cName));
+            });
+          }
+          if (idx < 0 && !seen.has(k)) {
             seen.add(k);
             officers.push(Object.assign({}, o));
-          } else {
-            const idx = officers.findIndex((e, i) => i >= ownCount && (keyOf(e) === k || (clean(e.name) === cName && getManagerStorageKey(e.manager || '') === sMk)));
-            if (idx >= 0) {
-              const cur = officers[idx];
-              const isCurFromMaster = Boolean(cur._fromMaster);
-              const nextTarget = (isCurFromMaster && Number(cur.target) > 0)
-                ? Number(cur.target)
-                : ((Number(o.target) > 0) ? Number(o.target) : (Number(cur.target) > 0 ? Number(cur.target) : 0));
-              const nextBaseAoy = (Number(cur.baseline_aoy) > 0) ? Number(cur.baseline_aoy) : (Number(o.baseline_aoy) || 0);
-              const nextBaseToday = (Number(cur.baseline_today) > 0) ? Number(cur.baseline_today) : (Number(o.baseline_today) || 0);
-              const nextProj = (Number(cur.projection) > 0) ? Number(cur.projection) : (Number(o.projection) || 0);
-              const nextAliases = (String(cur.aliases || '').length >= String(o.aliases || '').length) ? (cur.aliases || o.aliases || '') : (o.aliases || cur.aliases || '');
-              const isStandaloneTeam = (cName === 'SAROJ' || cName === 'CUSTOMER SERVICE');
-              officers[idx] = Object.assign({}, cur, o, {
-                _fromMaster: isCurFromMaster || Boolean(o._fromMaster),
-                isManagerSelf: isStandaloneTeam ? false : Boolean(cur.isManagerSelf && o.isManagerSelf),
-                aliases: nextAliases,
-                target: nextTarget,
-                baseline_aoy: nextBaseAoy,
-                baseline_today: nextBaseToday,
-                projection: nextProj
-              });
-            }
+          } else if (idx >= 0) {
+            seen.add(k);
+            const cur = officers[idx];
+            const isCurFromMaster = Boolean(cur._fromMaster);
+            const nextTarget = (isCurFromMaster && Number(cur.target) > 0)
+              ? Number(cur.target)
+              : ((Number(o.target) > 0) ? Number(o.target) : (Number(cur.target) > 0 ? Number(cur.target) : 0));
+            const nextBaseAoy = (Number(cur.baseline_aoy) > 0) ? Number(cur.baseline_aoy) : (Number(o.baseline_aoy) || 0);
+            const nextBaseToday = (Number(cur.baseline_today) > 0) ? Number(cur.baseline_today) : (Number(o.baseline_today) || 0);
+            const nextProj = (Number(cur.projection) > 0) ? Number(cur.projection) : (Number(o.projection) || 0);
+            const nextAliases = (String(cur.aliases || '').length >= String(o.aliases || '').length) ? (cur.aliases || o.aliases || '') : (o.aliases || cur.aliases || '');
+            const isStandaloneTeam = (cName === 'SAROJ' || cName === 'CUSTOMER SERVICE');
+            const curTs = typeof getOfficerFreshnessTs === 'function' ? getOfficerFreshnessTs(cur) : 0;
+            const newTs = typeof getOfficerFreshnessTs === 'function' ? getOfficerFreshnessTs(o) : 0;
+            const curEx = (typeof isCallerExited === 'function') ? isCallerExited(cur) : Boolean(cur.inactive);
+            const newEx = (typeof isCallerExited === 'function') ? isCallerExited(o) : Boolean(o.inactive);
+            const preferCurStatus = (curTs > newTs) || (!curEx && newEx && curTs >= newTs);
+            officers[idx] = Object.assign({}, cur, o, {
+              name: isCurFromMaster ? cur.name : o.name,
+              _fromMaster: isCurFromMaster || Boolean(o._fromMaster),
+              isManagerSelf: isStandaloneTeam ? false : Boolean(cur.isManagerSelf || o.isManagerSelf),
+              inactive: preferCurStatus ? Boolean(cur.inactive) : Boolean(o.inactive),
+              status: preferCurStatus ? (cur.status || 'Active') : (o.status || cur.status || 'Active'),
+              exit_date: preferCurStatus ? (cur.exit_date || '') : (o.exit_date || cur.exit_date || ''),
+              exit_reason: preferCurStatus ? (cur.exit_reason || '') : (o.exit_reason || cur.exit_reason || ''),
+              aliases: nextAliases,
+              target: nextTarget,
+              baseline_aoy: nextBaseAoy,
+              baseline_today: nextBaseToday,
+              projection: nextProj
+            });
           }
         };
 
@@ -20819,6 +21489,15 @@ const CANONICAL_CALLER_DIRECTORY = {
           });
         };
 
+        const absorbPinnedPaidRows = (pinnedRes) => {
+          if (pinnedRes && !pinnedRes.error && Array.isArray(pinnedRes.data) && pinnedRes.data.length > 0) {
+            parse(pinnedRes.data[0]).forEach((p, idx) => {
+              const s = stripPaidNonPii(p);
+              if (s) upsertRec(s, idx, false);
+            });
+          }
+        };
+
         const absorbBankPaidRows = (pfRes, masterRes) => {
           let absorbed = false;
           if (pfRes && !pfRes.error && Array.isArray(pfRes.data)) {
@@ -20834,13 +21513,17 @@ const CANONICAL_CALLER_DIRECTORY = {
               }
               parse(row).forEach((r, idx) => {
                 if (r && !r.manager && rowMgr) r.manager = rowMgr;
-                upsertRec(r, idx, false);
+                const s = stripPaidNonPii(r);
+                if (s) upsertRec(s, idx, false);
               });
             });
           }
           if (masterRes && !masterRes.error && Array.isArray(masterRes.data) && masterRes.data.length > 0 && masterRes.data[0].narration) {
             absorbed = true;
-            parse(masterRes.data[0]).forEach((r, idx) => upsertRec(r, idx, true));
+            parse(masterRes.data[0]).forEach((r, idx) => {
+              const s = stripPaidNonPii(r);
+              if (s) upsertRec(s, idx, true);
+            });
           }
           return absorbed;
         };
@@ -20859,7 +21542,7 @@ const CANONICAL_CALLER_DIRECTORY = {
             if (lk && lk.startsWith('shaha_paid_file_records_') && lk !== 'shaha_paid_file_records_october_2026') {
               try {
                 const subParsed = JSON.parse(localStorage.getItem(lk));
-                if (Array.isArray(subParsed)) subParsed.forEach((r, idx) => upsertRec(r, idx, false));
+                if (Array.isArray(subParsed)) subParsed.forEach((r, idx) => { const s = stripPaidNonPii(r); if (s) upsertRec(s, idx, false); });
               } catch(e) {}
             }
             if (lk && lk.startsWith('shaha_leaderboard_mis_v2_') && lk !== 'shaha_leaderboard_mis_v2') {
@@ -20869,23 +21552,31 @@ const CANONICAL_CALLER_DIRECTORY = {
               } catch(e) {}
             }
           }
+          if (typeof readLocalPinnedPaidCases === 'function') {
+            readLocalPinnedPaidCases().forEach((p, idx) => { const s = stripPaidNonPii(p); if (s) upsertRec(s, idx, false); });
+          }
         } catch(e) {}
-        (paidFileRecords || []).forEach((r, idx) => upsertRec(r, idx, true));
+        (paidFileRecords || []).forEach((r, idx) => { const s = stripPaidNonPii(r); if (s) upsertRec(s, idx, true); });
 
         if (supabaseClient && await isPaidRecordsTableReady()) {
-          const [lb, pinsRes, paidAggRows] = await Promise.all([
+          const [lb, pinsRes, pinnedPaidRes, paidAggRows] = await Promise.all([
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_LEADERBOARD_MIS%').order('updated_at', { ascending: true, nullsFirst: true }).order('id', { ascending: true }),
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
             fetchPaidRowsPaged(() => supabaseClient.from('paid_records').select('id,manager,officer,pay_date,pay_ym,amount,splits,deleted,updated_at').eq('deleted', false).order('id', { ascending: true }))
           ]);
           if (lb && !lb.error) absorbMisRows(lb.data || []);
           if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
             parse(pinsRes.data[0]).forEach(p => mergeOther(p));
           }
+          absorbPinnedPaidRows(pinnedPaidRes);
           if (Array.isArray(paidAggRows) && paidAggRows.length > 0) {
             _companyViewFetchedAt = Date.now();
             _companyViewFetchedMgr = myMgrIdent;
-            paidAggRows.forEach((r, idx) => upsertRec(r, idx, true));
+            paidAggRows.forEach((r, idx) => {
+              const s = stripPaidNonPii(r);
+              if (s) upsertRec(s, idx, true);
+            });
           } else {
             const [pfFb, masterFb] = await Promise.all([
               supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }),
@@ -20897,16 +21588,18 @@ const CANONICAL_CALLER_DIRECTORY = {
             }
           }
         } else if (supabaseClient) {
-          const [lb, pf, masterRes, pinsRes] = await Promise.all([
+          const [lb, pf, masterRes, pinsRes, pinnedPaidRes] = await Promise.all([
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_LEADERBOARD_MIS%').order('updated_at', { ascending: true, nullsFirst: true }).order('id', { ascending: true }),
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').like('ref_no', 'SYS_PAID_RECORDS_%').neq('ref_no', 'SYS_PAID_RECORDS_OCTOBER_2026').neq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }),
             supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_PAID_FILE_RECORDS').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
-            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1)
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_ADDED_CALLERS_PIN').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1),
+            supabaseClient.from('bank_transactions').select('ref_no,narration,updated_at,id').eq('ref_no', 'SYS_PINNED_PAID_CASES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1)
           ]);
           if (lb && !lb.error) absorbMisRows(lb.data || []);
           if (pinsRes && !pinsRes.error && pinsRes.data && pinsRes.data.length > 0) {
             parse(pinsRes.data[0]).forEach(p => mergeOther(p));
           }
+          absorbPinnedPaidRows(pinnedPaidRes);
           if (absorbBankPaidRows(pf, masterRes)) {
             _companyViewFetchedAt = Date.now();
             _companyViewFetchedMgr = myMgrIdent;
@@ -20914,17 +21607,24 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
         const records = Array.from(bestRecsByKey.values());
 
-        // Ensure standalone/seeded callers (e.g. SAROJ, CUSTOMER SERVICE) and their aliases are present
+        // Ensure standalone/seeded callers (e.g. SAROJ, CUSTOMER SERVICE) and their aliases are present without creating duplicates
         if (typeof SEED_OFFICERS !== 'undefined' && Array.isArray(SEED_OFFICERS)) {
           SEED_OFFICERS.forEach(s => {
             if (!s || !s.name || isOfficerTombstoned(s) || isUserDeleted(s.manager)) return;
             if (isOfficerUnderManager(s, myMgrIdent)) return;
             const k = keyOf(s);
-            if (!seen.has(k)) {
+            const sMk = getManagerStorageKey(s.manager || '');
+            const idx = officers.findIndex((e, i) => {
+              if (i < ownCount || !e) return false;
+              if (getManagerStorageKey(e.manager || '') !== sMk) return false;
+              if (keyOf(e) === k) return true;
+              if (s.emp_code && e.emp_code && String(e.emp_code).trim() === String(s.emp_code).trim()) return true;
+              return (typeof isOfficerMatch === 'function' && isOfficerMatch(e, s.name));
+            });
+            if (idx < 0 && !seen.has(k)) {
               mergeOther(Object.assign({}, s, { baseline_aoy: 0, aoy: 0, baseline_today: 0, today: 0, total: 0, balance: Number(s.target) || 0, achieved: 0, rank: 999 }));
-            } else if (s.aliases) {
-              const idx = officers.findIndex((e, i) => i >= ownCount && keyOf(e) === k);
-              if (idx >= 0 && !officers[idx].aliases) officers[idx].aliases = s.aliases;
+            } else if (idx >= ownCount && s.aliases && !officers[idx].aliases) {
+              officers[idx].aliases = s.aliases;
             }
           });
         }
@@ -20936,10 +21636,21 @@ const CANONICAL_CALLER_DIRECTORY = {
             ? USER_CREDENTIALS[rk].name.toUpperCase()
             : (String(rawMgr || '').trim().toUpperCase() || 'GENERAL');
           if (isUserDeleted(canonicalMgr)) return;
+          if (isOfficerUnderManager({ name: cleanName, manager: canonicalMgr }, myMgrIdent)) return;
           if (!cleanName || ['--', 'N/A', 'NA', 'NONE', 'UNASSIGNED', 'NULL'].includes(cleanName)) {
             cleanName = `DIRECT (${canonicalMgr})`;
           }
-          if (cleanName.includes(' / ') || isUserDeleted(cleanName)) return;
+          if (cleanName.includes(' / ') || isUserDeleted(cleanName) || isManagerName(cleanName)) return;
+          if (typeof isOfficerTombstoned === 'function' && isOfficerTombstoned({ name: cleanName, manager: canonicalMgr })) return;
+
+          const cMk = getManagerStorageKey(canonicalMgr);
+          const alreadyExists = officers.some((e, i) => {
+            if (i < ownCount || !e) return false;
+            const eMk = getManagerStorageKey(e.manager || '');
+            if (eMk !== cMk) return false;
+            return clean(e.name) === cleanName || (typeof isOfficerMatch === 'function' && isOfficerMatch(e, cleanName));
+          });
+          if (alreadyExists) return;
 
           let inheritedTarget = 0, inheritedAoy = 0, inheritedToday = 0;
           try {
@@ -20978,18 +21689,72 @@ const CANONICAL_CALLER_DIRECTORY = {
         records.forEach(r => {
           if (!r || isRecordTombstoned(r)) return;
           if (Array.isArray(r.splits) && r.splits.length > 0) {
-            r.splits.forEach(s => { if (s && s.officer) ensureOtherCaller(s.officer, r.manager); });
+            r.splits.forEach(s => { if (s && s.officer) ensureOtherCaller(s.officer, s.manager || r.manager); });
           } else {
             ensureOtherCaller(r.officer, r.manager);
           }
         });
 
-        const periodInp = document.getElementById('leaderboard-period-input');
-        const todayStr = (periodInp && periodInp.value.trim()) ? periodInp.value.trim() : getTodayFormattedStr();
+        let otherOfficers = officers.slice(ownCount);
+        if (typeof healCorruptedCallerManagers === 'function') {
+          healCorruptedCallerManagers(otherOfficers);
+        }
+        if (typeof applyLockedTargets === 'function') {
+          applyLockedTargets(otherOfficers);
+        }
+        const dedupOtherMap = new Map();
+        otherOfficers.forEach(o => {
+          if (!o || !o.name || isOfficerTombstoned(o) || isManagerName(o.name)) return;
+          if (o.manager && isUserDeleted(o.manager)) return;
+          if (isOfficerUnderManager(o, myMgrIdent)) return;
+          const mk = getManagerStorageKey(o.manager || '');
+          const normName = String(o.name || '').replace(/\s+/g, ' ').trim().toUpperCase();
+          const canonName = typeof formatCallerDisplayName === 'function'
+            ? formatCallerDisplayName(normName).replace(/\s+/g, ' ').toUpperCase()
+            : normName;
+          const empCode = o.emp_code ? String(o.emp_code).trim() : '';
+          const key = empCode ? `${mk}_emp_${empCode}` : `${mk}_${canonName}`;
+          const isStandaloneTeam = (canonName === 'SAROJ' || canonName === 'CUSTOMER SERVICE');
+          if (!dedupOtherMap.has(key)) {
+            if (canonName && canonName !== normName && !isManagerEntityRow(o)) {
+              o.name = canonName;
+            }
+            if (isStandaloneTeam) o.isManagerSelf = false;
+            dedupOtherMap.set(key, o);
+          } else {
+            const existing = dedupOtherMap.get(key);
+            const oTs = typeof getOfficerFreshnessTs === 'function' ? getOfficerFreshnessTs(o) : 0;
+            const exTs = typeof getOfficerFreshnessTs === 'function' ? getOfficerFreshnessTs(existing) : 0;
+            if (typeof isCallerExited === 'function' && isCallerExited(existing) && !isCallerExited(o)) {
+              existing.status = o.status || 'ACTIVE';
+              existing.inactive = false;
+              delete existing.exit_date;
+              delete existing.exit_reason;
+            }
+            if (o.target !== undefined && !isNaN(Number(o.target)) && (oTs > exTs || (oTs === exTs && Number(o.target) > 0 && !(Number(existing.target) > 0)))) {
+              existing.target = Number(o.target);
+            }
+            if (!isStandaloneTeam && o.isManagerSelf) existing.isManagerSelf = true;
+            if (o.emp_code) existing.emp_code = o.emp_code;
+            if (o.joining_date) existing.joining_date = o.joining_date;
+            if (o.status && o.status !== existing.status && oTs >= exTs) {
+              existing.status = o.status;
+              existing.inactive = Boolean(o.inactive || o.status === 'LEFT' || o.status === 'RESIGNED');
+              if (o.exit_date) existing.exit_date = o.exit_date;
+              if (o.exit_reason) existing.exit_reason = o.exit_reason;
+            }
+            if (o.aliases && (!existing.aliases || existing.aliases.length < o.aliases.length)) existing.aliases = o.aliases;
+            if (Number(o.baseline_aoy) > 0 && !(Number(existing.baseline_aoy) > 0)) existing.baseline_aoy = Number(o.baseline_aoy);
+            if (Number(o.baseline_today) > 0 && !(Number(existing.baseline_today) > 0)) existing.baseline_today = Number(o.baseline_today);
+          }
+        });
+        otherOfficers = Array.from(dedupOtherMap.values());
+
+        const todayStr = (typeof window !== 'undefined' && window.__currentActivePeriodDate) ? window.__currentActivePeriodDate : getTodayFormattedStr();
         const _tp = parseDateParts(todayStr);
         const monthRecords = _tp ? records.filter(r => { const p = r && parseDateParts(r.pay_date); return p && p.y === _tp.y && p.m === _tp.m && p.d <= _tp.d; }) : records;
         const monthIndex = buildCallerRecordIndex(monthRecords);
-        officers.slice(ownCount).forEach(o => {
+        otherOfficers.forEach(o => {
           const c = computeCallerCollection(o, callerCandidateRecords(o, monthRecords, monthIndex), todayStr);
           o.today = c.today;
           o.aoy = c.aoy;
@@ -21042,9 +21807,11 @@ const CANONICAL_CALLER_DIRECTORY = {
         const branchTotals = {};
         records.forEach(r => accumulatePaidRecordByBranch(branchTotals, r, todayStr, nonBr, { totalsOnly: true }));
         const managerTotals = computeManagerTotalsFromPaidRecords(records, todayStr, [], true);
+        const allRecordsSummary = records.map(stripPaidNonPii).filter(Boolean);
 
         companyView = {
-          others: officers.slice(ownCount),
+          others: otherOfficers,
+          allRecordsSummary: allRecordsSummary,
           otherBranchByYm: otherBranchByYm,
           otherMgrByYm: otherMgrByYm,
           branchTotals: branchTotals,
@@ -21054,12 +21821,25 @@ const CANONICAL_CALLER_DIRECTORY = {
         };
         try {
           localStorage.setItem('shaha_company_view_others_cache', JSON.stringify(companyView.others));
+          localStorage.setItem('shaha_company_view_recs_cache', JSON.stringify(allRecordsSummary));
           localStorage.setItem('shaha_company_view_branch_totals_cache', JSON.stringify({ date: todayStr, totals: branchTotals }));
           localStorage.setItem('shaha_company_view_manager_totals_cache', JSON.stringify({ date: todayStr, totals: managerTotals }));
           localStorage.setItem('shaha_company_view_branch_ym_cache', JSON.stringify({ mgr: myMgrKeyNorm, data: otherBranchByYm }));
           localStorage.setItem('shaha_company_view_mgr_ym_cache', JSON.stringify({ mgr: myMgrKeyNorm, data: otherMgrByYm }));
         } catch(e) {}
       } catch (e) { console.warn('Company collection data not loaded', e); }
+      return companyView;
+      })();
+      _companyViewInFlight = runFetch;
+      _companyViewInFlightMgr = myMgrIdentCheck;
+      try {
+        return await runFetch;
+      } finally {
+        if (_companyViewInFlight === runFetch) {
+          _companyViewInFlight = null;
+          _companyViewInFlightMgr = '';
+        }
+      }
     }
 
     function computeManagerTotalsFromPaidRecords(records, todayDateStr, officersList = [], includeRequests = true) {
@@ -21170,9 +21950,14 @@ const CANONICAL_CALLER_DIRECTORY = {
         list = [...base, ...mappedOthers];
       }
 
+      const preppedList = list.filter(o => o && o.name).map(o => Object.assign({}, o));
+      if (typeof applyLockedTargets === 'function') {
+        applyLockedTargets(preppedList);
+      }
+
       // Strictly deduplicate by canonical manager + caller identity
       const dedupMap = new Map();
-      list.forEach(o => {
+      preppedList.forEach(o => {
         if (!o || !o.name) return;
         const mk = getManagerStorageKey(o.manager || '');
         const cName = String(o.name || '').toUpperCase().trim();
@@ -21198,9 +21983,6 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     function getAuthoritativeOfficersList() {
       const all = getAllCompanyOfficersReadOnly();
-      if (typeof applyLockedTargets === 'function') {
-        applyLockedTargets(all);
-      }
       const seen = new Set();
       return all.filter(o => {
         if (!o || !o.name || isCallerExited(o) || isOfficerTombstoned(o) || isManagerName(o.name) || isPlaceholderManagerSelfRow(o)) return false;
@@ -21212,9 +21994,11 @@ const CANONICAL_CALLER_DIRECTORY = {
       });
     }
 
-    function syncLiveCollectionFromPaidFile(notify = false, renderOnlyActive = true) {
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+    function syncLiveCollectionFromPaidFile(notify = false, renderOnlyActive = true, opts = {}) {
+      const activeScopeTab = (typeof resolveEffectivePortalTab === 'function') ? resolveEffectivePortalTab() : 'today-collection';
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr(activeScopeTab) : getTodayFormattedStr();
+      const activeScopeMonth = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue(activeScopeTab) : 'CURRENT';
+      window.__leaderboardSyncedScope = `${activeScopeTab}|${activeScopeMonth}|${todayDateStr}`;
 
       // Preserve baseline manual today and baseline AOY
       const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
@@ -21362,28 +22146,34 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
 
       calculateLeaderboard();
-      updateTopKpis();
+      if (!opts || !opts.skipTopKpis) {
+        withPortalTabScope('today-collection', updateTopKpis);
+      }
 
       if (renderOnlyActive) {
-        if (currentTab === 'mis-report' && typeof renderLeaderboardMIS === 'function') {
-          renderLeaderboardMIS();
-        } else if (currentTab === 'dashboard' && typeof renderTop3Dashboard === 'function') {
-          renderTop3Dashboard();
-        } else if (currentTab === 'today-collection' && typeof renderTodayCollectionTab === 'function') {
-          renderTodayCollectionTab();
-        } else if (currentTab === 'total-collection' && typeof renderTotalCollectionTab === 'function') {
-          renderTotalCollectionTab();
-        } else if (currentTab === 'branch-collection' && typeof renderBranchWiseCollection === 'function') {
-          renderBranchWiseCollection();
-        } else if (currentTab === 'manager-collection' && typeof renderManagerWiseCollection === 'function') {
-          renderManagerWiseCollection();
-        } else if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
-          renderCallerTargetsTab();
-        } else if (currentTab === 'day-graph' && typeof renderDayGraphTab === 'function') {
-          renderDayGraphTab();
-        } else if (currentTab === 'team-progress' && typeof renderTeamProgressTab === 'function') {
-          renderTeamProgressTab();
-        }
+        withPortalTabScope(currentTab || 'today-collection', () => {
+          if (currentTab === 'mis-report' && typeof renderLeaderboardMIS === 'function') {
+            renderLeaderboardMIS();
+          } else if (currentTab === 'dashboard' && typeof renderTop3Dashboard === 'function') {
+            renderTop3Dashboard();
+          } else if (currentTab === 'today-collection' && typeof renderTodayCollectionTab === 'function') {
+            renderTodayCollectionTab();
+          } else if (currentTab === 'total-collection' && typeof renderTotalCollectionTab === 'function') {
+            renderTotalCollectionTab();
+          } else if (currentTab === 'branch-collection' && typeof renderBranchWiseCollection === 'function') {
+            renderBranchWiseCollection();
+          } else if (currentTab === 'manager-collection' && typeof renderManagerWiseCollection === 'function') {
+            renderManagerWiseCollection();
+          } else if (currentTab === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') {
+            renderSdlmComparisonTab();
+          } else if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
+            renderCallerTargetsTab();
+          } else if (currentTab === 'day-graph' && typeof renderDayGraphTab === 'function') {
+            renderDayGraphTab();
+          } else if (currentTab === 'team-progress' && typeof renderTeamProgressTab === 'function') {
+            renderTeamProgressTab();
+          }
+        });
       }
 
       if (notify) {
@@ -21620,9 +22410,8 @@ var misExpandedManagers = new Set();
     // ==============================================================
     // DATE-WISE HOLIDAY MANAGER & AUTO-TRACKING ENGINE
     // ==============================================================
-    function getActivePeriodParts() {
-      const periodEl = document.getElementById('leaderboard-period-input');
-      const periodStr = periodEl ? periodEl.value.trim() : '';
+    function getActivePeriodParts(tabOverride = '') {
+      const periodStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr(tabOverride) : getTodayFormattedStr();
       const p = periodStr ? parseDateParts(periodStr) : null;
       const validP = p && p.y > 0 && p.m >= 1 && p.m <= 12 && p.d >= 1;
       const now = new Date();
@@ -21961,13 +22750,14 @@ var misExpandedManagers = new Set();
     }
 
     function updateAllDrrSettingsUi(mode, currentDays, holidays, autoDays, sundaysCount) {
+      const scope = (typeof window !== 'undefined' && window.__renderingPortalTab) ? window.__renderingPortalTab : '';
       const setInp = (id, val) => {
         const el = document.getElementById(id);
         if (el && document.activeElement !== el) el.value = val;
       };
 
-      setInp('mgr-drr-working-days-input', currentDays);
-      setInp('today-drr-working-days-input', currentDays);
+      if (!scope || scope === 'manager-collection') setInp('mgr-drr-working-days-input', currentDays);
+      if (!scope || scope === 'today-collection') setInp('today-drr-working-days-input', currentDays);
 
       const setBadge = (id) => {
         const el = document.getElementById(id);
@@ -21977,7 +22767,7 @@ var misExpandedManagers = new Set();
         }
       };
 
-      setBadge('mis-drr-days-badge');
+      if (!scope || scope === 'mis-report') setBadge('mis-drr-days-badge');
     }
 
     function onDrrWorkingDaysChange(val) {
@@ -21989,17 +22779,12 @@ var misExpandedManagers = new Set();
     }
 
     function refreshAllDrrViews() {
-      if (typeof _renderManagerWiseCollection === 'function') _renderManagerWiseCollection();
-      if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
-      if (typeof renderLeaderboardMIS === 'function') renderLeaderboardMIS();
-      if (typeof _renderTotalCollectionTab === 'function') _renderTotalCollectionTab();
-      if (typeof _renderBranchWiseCollection === 'function') _renderBranchWiseCollection();
-      if (typeof renderSdlmComparisonTab === 'function') renderSdlmComparisonTab();
-      if (typeof renderDayGraphTab === 'function') renderDayGraphTab();
-      if (typeof renderTeamProgressTab === 'function') renderTeamProgressTab();
-      if (typeof renderRolePanels === 'function') renderRolePanels();
-      if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-      if (typeof updateTopKpis === 'function') updateTopKpis();
+      const tabsToRefresh = ['today-collection', 'total-collection', 'branch-collection', 'manager-collection', 'sdlm-comparison', 'day-graph', 'mis-report', 'team-progress', 'dashboard'];
+      tabsToRefresh.forEach(t => { if (typeof renderPortalTabById === 'function') renderPortalTabById(t, { skipCloud: true }); });
+      if (currentTab && currentTab !== 'today-collection' && typeof syncLiveCollectionFromPaidFile === 'function') {
+        withPortalTabScope(currentTab, () => syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true }));
+      }
+      withPortalTabScope('today-collection', () => { if (typeof updateTopKpis === 'function') updateTopKpis(); });
     }
     if (typeof window !== 'undefined' && !window.__shahaHolidayStorageBound) {
       window.__shahaHolidayStorageBound = true;
@@ -22049,15 +22834,18 @@ var misExpandedManagers = new Set();
     }
 
     function renderLeaderboardMIS() {
+      return withPortalTabScope('mis-report', () => {
       const tbody = document.getElementById('leaderboard-tbody');
       const tfoot = document.getElementById('leaderboard-tfoot');
       if (!tbody) return;
+
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
       // Always sync freshly from Paid Data so Daily MIS is 100% identical
       if (typeof syncLiveCollectionFromPaidFile === 'function' && !window.__inMisSync) {
         window.__inMisSync = true;
         try {
-          syncLiveCollectionFromPaidFile(false, false);
+          syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true });
         } catch(e) {} finally {
           window.__inMisSync = false;
         }
@@ -22065,8 +22853,12 @@ var misExpandedManagers = new Set();
 
       calculateLeaderboard();
       const drrDaysRemaining = getMisDrrDaysRemaining();
+      const periodVal = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('mis-report') : getTodayFormattedStr();
       const periodInput = document.getElementById('leaderboard-period-input');
-      const periodVal = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      if (periodInput && document.activeElement !== periodInput && periodInput.value !== periodVal) periodInput.value = periodVal;
+      if (typeof syncTabDatePillUi === 'function') syncTabDatePillUi('mis-report', periodVal);
+      const lbTitleEl = document.getElementById('leaderboard-table-title');
+      if (lbTitleEl) lbTitleEl.innerText = 'Daily Collection Leaderboard - ' + periodVal;
       const sdlmDateStr = getSameDayLastMonthDate(periodVal);
       tbody.innerHTML = '';
 
@@ -22352,6 +23144,7 @@ var misExpandedManagers = new Set();
       }
 
       safeCreateIcons();
+      });
     }
 
     // ==========================================
@@ -23810,8 +24603,9 @@ var misExpandedManagers = new Set();
         return;
       }
 
+      return withPortalTabScope('mis-report', () => {
       calculateLeaderboard();
-      const period = document.getElementById('leaderboard-period-input').value.trim() || 'Daily';
+      const period = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('mis-report') : getTodayFormattedStr();
       const drrDays = typeof getMisDrrDaysRemaining === 'function' ? getMisDrrDaysRemaining() : 1;
 
       const filtMgrEl = document.getElementById('mis-filter-manager');
@@ -23851,6 +24645,7 @@ var misExpandedManagers = new Set();
 
       XLSX.writeFile(wb, filename);
       showToast(`Exported ${filename} (includes Left & Resigned data)`, 'success');
+      });
     }
 
     async function captureAndSendWhatsAppImage() {
@@ -24642,10 +25437,11 @@ var misExpandedManagers = new Set();
     }
 
     function renderBranchWiseCollection() {
-      return withCompanyView(() => _renderBranchWiseCollection());
+      return withPortalTabScope('branch-collection', () => withCompanyView(() => _renderBranchWiseCollection()));
     }
 
     function _renderBranchWiseCollection() {
+      return withPortalTabScope('branch-collection', () => {
       const tbody = document.getElementById('branch-collection-tbody');
       const tfoot = document.getElementById('branch-collection-tfoot');
       const dateEl = document.getElementById('branch-summary-date');
@@ -24653,11 +25449,12 @@ var misExpandedManagers = new Set();
       if (!tbody) return;
 
       calculateLeaderboard();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('branch-collection') : getTodayFormattedStr();
       const drrDaysRemaining = typeof getMisDrrDaysRemaining === 'function' ? getMisDrrDaysRemaining() : 1;
-      if (dateEl) dateEl.innerText = todayDateStr;
+      if (typeof syncTabDatePillUi === 'function') syncTabDatePillUi('branch-collection', todayDateStr);
+      else if (dateEl && document.activeElement !== dateEl) dateEl.innerText = todayDateStr;
       if (titleEl) titleEl.innerText = `Branch Wise Collection Summary - ${todayDateStr}`;
 
       const standardBranches = ['JOGESHWARI', 'BANGALORE', 'SAROJ', 'WORLI', 'AGENCY'];
@@ -24849,6 +25646,7 @@ var misExpandedManagers = new Set();
       }
 
       safeCreateIcons();
+      });
     }
 
     function exportBranchCollectionExcel() {
@@ -24856,8 +25654,7 @@ var misExpandedManagers = new Set();
         showToast('SheetJS library is loading, please try again.', 'error');
         return;
       }
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const period = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      const period = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('branch-collection') : getTodayFormattedStr();
 
       const headers = ['Sr. NO', 'BRANCH', 'TARGET', 'SDLM', 'AOY / MTD', 'TODAY', 'TOTAL', 'BALANCE', 'ACHIEVED', 'CALLERS'];
       const rows = [headers];
@@ -24976,10 +25773,11 @@ var misExpandedManagers = new Set();
     }
 
     function renderManagerWiseCollection() {
-      return withCompanyView(() => _renderManagerWiseCollection());
+      return withPortalTabScope('manager-collection', () => withCompanyView(() => _renderManagerWiseCollection()));
     }
 
     function _renderManagerWiseCollection() {
+      return withPortalTabScope('manager-collection', () => {
       const tbody = document.getElementById('manager-collection-tbody');
       const tfoot = document.getElementById('manager-collection-tfoot');
       const dateEl = document.getElementById('mgr-summary-date');
@@ -24987,10 +25785,14 @@ var misExpandedManagers = new Set();
       if (!tbody) return;
 
       calculateLeaderboard();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
-      if (dateEl) dateEl.innerText = todayDateStr;
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('manager-collection') : getTodayFormattedStr();
+      if (typeof syncTabDatePillUi === 'function') {
+        syncTabDatePillUi('manager-collection', todayDateStr);
+      } else if (dateEl && document.activeElement !== dateEl) {
+        dateEl.innerText = todayDateStr;
+      }
       if (titleEl) titleEl.innerText = `Manager Wise Collection Summary - ${todayDateStr}`;
 
       const btnMgrWiseUpdateProj = document.getElementById('btn-mgr-wise-update-proj');
@@ -25074,14 +25876,19 @@ var misExpandedManagers = new Set();
         mgrTotals = (typeof getCompanyViewManagerTotals === 'function') ? getCompanyViewManagerTotals(todayDateStr) : null;
       }
       if (mgrTotals && Object.keys(mgrTotals).length > 0) {
+        const isMgrNonCurrent = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue('manager-collection') !== 'CURRENT');
         for (const mk in managersMap) {
           const rk = resolveManagerUserKey(managersMap[mk].name) || resolveManagerUserKey(mk) || getManagerStorageKey(managersMap[mk].name);
-          if (!rk || (mgrOnly && myMgrKey && rk === myMgrKey)) continue;
+          if (!rk) continue;
           const mt = mgrTotals[rk];
           if (mt) {
             managersMap[mk].aoy = Number(mt.aoy) || 0;
             managersMap[mk].today = Number(mt.today) || 0;
             managersMap[mk].total = managersMap[mk].aoy + managersMap[mk].today;
+          } else if (isMgrNonCurrent && !(mgrOnly && myMgrKey && rk === myMgrKey)) {
+            managersMap[mk].aoy = 0;
+            managersMap[mk].today = 0;
+            managersMap[mk].total = 0;
           }
         }
       }
@@ -25309,11 +26116,12 @@ var misExpandedManagers = new Set();
         }
       }
 
-            safeCreateIcons();
+      safeCreateIcons();
+      });
     }
 
     function openManagerSlideDrawer(mgrKey) {
-      return withCompanyView(() => _openManagerSlideDrawer(mgrKey));
+      return withPortalTabScope(currentTab === 'manager-collection' ? 'manager-collection' : currentTab, () => withCompanyView(() => _openManagerSlideDrawer(mgrKey)));
     }
 
     function _openManagerSlideDrawer(mgrKey) {
@@ -25384,8 +26192,9 @@ var misExpandedManagers = new Set();
       const achieved = effectiveTarget > 0 ? Math.round((sumTotal / effectiveTarget) * 100) : 0;
       const sumBalance = Math.max(0, effectiveTarget - sumTotal);
 
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const todayDateStr = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      const todayDateStr = (typeof getEffectivePortalDateStr === 'function')
+        ? getEffectivePortalDateStr(currentTab === 'manager-collection' ? 'manager-collection' : currentTab)
+        : getTodayFormattedStr();
       const sdlmDateStr = getSameDayLastMonthDate(todayDateStr);
       const mgrSdlm = getSdlmForManager(sdlmDateStr, mgrName, false);
 
@@ -25510,8 +26319,7 @@ var misExpandedManagers = new Set();
         showToast('SheetJS library is loading, please try again.', 'error');
         return;
       }
-      const periodInput = document.getElementById('leaderboard-period-input');
-      const period = (periodInput && periodInput.value.trim()) ? periodInput.value.trim() : getTodayFormattedStr();
+      const period = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('manager-collection') : getTodayFormattedStr();
 
       const headers = ['RANK', 'MANAGER', 'BRANCH', 'TARGET', 'SDLM', 'AOY / MTD', 'TODAY', 'TOTAL', 'BALANCE', 'DRR', '%', 'CALLERS'];
       const rows = [headers];
@@ -25681,11 +26489,13 @@ var misExpandedManagers = new Set();
     }
 
     function renderDailyChart() {
-      const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
-      const myMgr = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
-      const activeRecs = (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords() : paidFileRecords) || [];
-      const recs = isGlobalViewer ? activeRecs : activeRecs.filter(r => isRecordOwnedByManager(r, myMgr));
-      renderCollectionLineChart('overview-chart-host', recs);
+      return withPortalTabScope('dashboard', () => {
+        const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
+        const myMgr = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
+        const activeRecs = (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords('dashboard') : paidFileRecords) || [];
+        const recs = isGlobalViewer ? activeRecs : activeRecs.filter(r => isRecordOwnedByManager(r, myMgr));
+        renderCollectionLineChart('overview-chart-host', recs);
+      });
     }
 
     function rankBadge(r) {
@@ -25705,6 +26515,7 @@ var misExpandedManagers = new Set();
     }
 
     function renderRolePanels() {
+      return withPortalTabScope('dashboard', () => {
       markEmptyRanks();
       const isAdm = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
       if (isAdm) {
@@ -25753,7 +26564,7 @@ var misExpandedManagers = new Set();
         const myName = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
         const myCallers = leaderboardOfficers.filter(o => isOfficerUnderManager(o, myName) && !isManagerEntityRow(o) && !o.inactive)
           .sort((a, b) => (a.rank || 999) - (b.rank || 999));
-        const effDateStrTp = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+        const effDateStrTp = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('dashboard') : getTodayFormattedStr();
         const tpParts = parseDateParts(effDateStrTp);
         const effNowTp = tpParts ? new Date(tpParts.y, tpParts.m - 1, tpParts.d) : new Date();
         const daysLeft = (typeof getMisDrrDaysRemaining === 'function') ? getMisDrrDaysRemaining() : workingDaysLeft(effNowTp);
@@ -25798,6 +26609,7 @@ var misExpandedManagers = new Set();
             }).join('')
           : `<div class="empty"><b>No callers in your team yet</b>Open the Daily MIS and select Add officer.</div>`;
       }
+      });
     }
 
     // Team progress tab: one card for each manager with a day wise line chart (shaded).
@@ -25811,7 +26623,7 @@ var misExpandedManagers = new Set();
 
     function callerDaySeries(off, y, m, today) {
       const days = Array(today).fill(0);
-      const recs = (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords() : paidFileRecords) || [];
+      const recs = (typeof getActivePortalPaidRecords === 'function' ? getActivePortalPaidRecords('team-progress') : paidFileRecords) || [];
       recs.forEach(r => {
         const p = parseDateParts(r.pay_date);
         if (!p || p.y !== y || p.m !== m || p.d > today) return;
@@ -25863,9 +26675,18 @@ var misExpandedManagers = new Set();
     }
 
     function renderTeamProgressTab() {
+      return withPortalTabScope('team-progress', () => {
       const grid = document.getElementById('team-tab-grid');
       if (!grid) return;
-      const effDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr() : getTodayFormattedStr();
+      if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
+      const tpMonthVal = (typeof getSelectedPortalMonthValue === 'function') ? getSelectedPortalMonthValue('team-progress') : 'CURRENT';
+      const effDateStr = (typeof getEffectivePortalDateStr === 'function') ? getEffectivePortalDateStr('team-progress') : getTodayFormattedStr();
+      if (typeof syncTabDatePillUi === 'function') syncTabDatePillUi('team-progress', effDateStr);
+      const tpSyncKey = `team-progress|${tpMonthVal}|${effDateStr}`;
+      if (typeof syncLiveCollectionFromPaidFile === 'function' && window.__leaderboardSyncedScope !== tpSyncKey && !window.__inTpSync) {
+        window.__inTpSync = true;
+        try { syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true }); } catch(e) {} finally { window.__inTpSync = false; }
+      }
       const ep = parseDateParts(effDateStr);
       const now = new Date();
       const y = (ep && ep.y) ? ep.y : now.getFullYear();
@@ -25924,6 +26745,7 @@ var misExpandedManagers = new Set();
         </section>`;
       }).join('');
       if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+      });
     }
 
     function openManagerFromOverview(key) {
