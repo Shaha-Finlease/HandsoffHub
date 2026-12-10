@@ -4487,7 +4487,7 @@
       return cid;
     }
 
-    const APP_BUILD_ID = "BUILD_20261209_131500";
+    const APP_BUILD_ID = "BUILD_20261210_104500";
     const DEFAULT_GOOGLE_SHEET_URL = ''; // Paste your deployed Google Apps Script Web App URL here
     const DEFAULT_SUPABASE_URL = 'https://qoxotsrnbovprjdaacbk.supabase.co';
     const DEFAULT_SUPABASE_KEY = 'sb_publishable_cKuWSRALJJDDIhzzz-e2Bw_c0XAVR6A';
@@ -5453,6 +5453,55 @@
           localStorage.setItem('shaha_mgr_tab_cache_clean_v1', MGR_FIX_TOKEN);
         }
       } catch (e) {}
+      try {
+        const PAID_DUP_CLEAN_TOKEN = 'BUILD_20261210_104500';
+        if (localStorage.getItem('shaha_paid_dup_cache_clean_v1') !== PAID_DUP_CLEAN_TOKEN) {
+          const dropPaidKeys = ['shaha_pinned_paid_cases_v1'];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            if (
+              k.startsWith('shaha_paid_file_records_') ||
+              k.startsWith('shaha_paid_delta_cursor_v1_') ||
+              k.startsWith('shaha_company_view_') ||
+              k.startsWith('shaha_mgr_totals_cache_')
+            ) {
+              dropPaidKeys.push(k);
+            }
+          }
+          dropPaidKeys.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+          localStorage.setItem('shaha_paid_dup_cache_clean_v1', PAID_DUP_CLEAN_TOKEN);
+        }
+      } catch (e) {}
+    }
+
+    /** True when row-level paid_records sync cursor or state is already active for this session scope. */
+    function isNormalizedPaidModeLikelyActive(isAdm, mgrKey) {
+      try {
+        if (typeof _paidRecordsTableState !== 'undefined' && _paidRecordsTableState === true) return true;
+        const scopeKey = isAdm ? 'admin' : (mgrKey || 'general');
+        return Boolean(localStorage.getItem('shaha_paid_delta_cursor_v1_' + scopeKey));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    /** Semantic match for paid rows to prevent stale legacy pins (different id) from duplicating real paid_records. */
+    function isSemanticSamePaidRecord(a, b) {
+      if (!a || !b) return false;
+      const cidA = String(a.cust_id || '').trim().toUpperCase();
+      const cidB = String(b.cust_id || '').trim().toUpperCase();
+      if (!cidA || cidA !== cidB) return false;
+      const amtA = Number(a.amount) || 0;
+      const amtB = Number(b.amount) || 0;
+      if (Math.abs(amtA - amtB) >= 0.01) return false;
+      const dMatch = typeof isSameDate === 'function'
+        ? isSameDate(a.pay_date, b.pay_date)
+        : (String(a.pay_date || '').trim().toUpperCase() === String(b.pay_date || '').trim().toUpperCase());
+      if (!dMatch) return false;
+      const nA = String(a.narr || '').replace(/\s+/g, ' ').trim().toUpperCase();
+      const nB = String(b.narr || '').replace(/\s+/g, ' ').trim().toUpperCase();
+      return !nA || !nB || nA === nB;
     }
 
     function earlyRestorePaidRecords() {
@@ -5489,10 +5538,18 @@
           const parsed = JSON.parse(rawLocal);
           if (Array.isArray(parsed)) parsed.forEach(r => addIfBetter(r, !!r && !!r.manager));
         }
-        const rawPins = localStorage.getItem('shaha_pinned_paid_cases_v1');
-        if (rawPins) {
-          const pins = JSON.parse(rawPins);
-          if (Array.isArray(pins)) pins.forEach(r => addIfBetter(r, true));
+        if (!isNormalizedPaidModeLikelyActive(isAdmSess, mk)) {
+          const rawPins = localStorage.getItem('shaha_pinned_paid_cases_v1');
+          if (rawPins) {
+            const pins = JSON.parse(rawPins);
+            if (Array.isArray(pins)) {
+              const existingVals = Array.from(byKey.values());
+              pins.forEach(r => {
+                if (existingVals.some(ex => String(ex.id) !== String(r && r.id) && isSemanticSamePaidRecord(ex, r))) return;
+                addIfBetter(r, true);
+              });
+            }
+          }
         }
         paidFileRecords = Array.from(byKey.values());
       } catch(e) {}
@@ -9411,10 +9468,13 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function restorePinnedPaidCases(targetList, forManager = '') {
+      if (typeof _paidRecordsTableState !== 'undefined' && _paidRecordsTableState === true) return;
       const list = Array.isArray(targetList) ? targetList : paidFileRecords;
       if (!Array.isArray(list)) return;
       const isAdmRole = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
       const filterMgr = forManager || (!isAdmRole ? (currentUser ? (currentUser.name || currentUser.username) : currentManager) : '');
+      const storageScope = typeof getPaidFileStorageKeys === 'function' ? getPaidFileStorageKeys() : { isAdm: isAdmRole, myMgrName: '' };
+      if (typeof isNormalizedPaidModeLikelyActive === 'function' && isNormalizedPaidModeLikelyActive(storageScope.isAdm, storageScope.myMgrName)) return;
       const pins = readLocalPinnedPaidCases();
       if (!pins || pins.length === 0) return;
 
@@ -9430,12 +9490,15 @@ const CANONICAL_CALLER_DIRECTORY = {
         if (filterMgr && typeof isRecordOwnedByManager === 'function' && !isRecordOwnedByManager(p, filterMgr)) return;
         const k = getPaidRecUniqKey(p, idx);
         const pId = p.id ? String(p.id) : '';
-        const existing = (pId && mapByKey.get(pId)) || (k && mapByKey.get(k));
+        const existing = (pId && mapByKey.get(pId)) || (k && mapByKey.get(k)) ||
+          list.find(ex => ex && typeof isSemanticSamePaidRecord === 'function' && isSemanticSamePaidRecord(ex, p));
         if (existing) {
-          const pTs = getPaidRecTs(p);
-          const eTs = getPaidRecTs(existing);
-          if (pTs > eTs) {
-            Object.assign(existing, p);
+          if (!pId || String(existing.id) === pId) {
+            const pTs = getPaidRecTs(p);
+            const eTs = getPaidRecTs(existing);
+            if (pTs > eTs) {
+              Object.assign(existing, p);
+            }
           }
         } else {
           if (k) mapByKey.set(k, p);
@@ -9744,6 +9807,45 @@ const CANONICAL_CALLER_DIRECTORY = {
           const k = getPaidRecUniqKey(r, idx);
           if (k) byKey.set(k, r);
         });
+        // Reconcile cached rows with live paid_records state so ghost pins, remote deletions, and manager transfers never leave duplicates
+        const cachedIds = Array.from(new Set(
+          Array.from(byKey.values())
+            .filter(r => r && !r._pendingCloudSync && r.id !== undefined && r.id !== null && String(r.id).trim() !== '')
+            .map(r => String(r.id))
+        ));
+        if (cachedIds.length > 0) {
+          try {
+            const cloudStateMap = new Map();
+            let reconcileOk = true;
+            for (let i = 0; i < cachedIds.length; i += 300) {
+              const chunk = cachedIds.slice(i, i + 300);
+              const { data: stateRows, error: stateErr } = await supabaseClient
+                .from('paid_records')
+                .select('id,manager_key,deleted')
+                .in('id', chunk);
+              if (stateErr || !Array.isArray(stateRows)) {
+                reconcileOk = false;
+                break;
+              }
+              stateRows.forEach(sr => { if (sr && sr.id !== undefined) cloudStateMap.set(String(sr.id), sr); });
+            }
+            if (reconcileOk) {
+              for (const [k, existing] of byKey.entries()) {
+                if (!existing || existing._pendingCloudSync) continue;
+                const eid = existing.id !== undefined && existing.id !== null ? String(existing.id) : '';
+                const st = eid ? cloudStateMap.get(eid) : null;
+                if (!st) {
+                  byKey.delete(k);
+                } else if (st.deleted) {
+                  deletedPaidRecordIds.add(eid);
+                  byKey.delete(k);
+                } else if (!isAdm && mgrQueryKeys.length > 0 && !mgrQueryKeys.includes(String(st.manager_key || '').toLowerCase())) {
+                  byKey.delete(k);
+                }
+              }
+            }
+          } catch (_) {}
+        }
       }
 
       let maxUpdatedAt = savedCursor;
@@ -9764,6 +9866,8 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
         if (deletedPaidRecordIds.has(rid)) return;
         const rec = dbRowToPaidRecord(row);
+        rec._fromPaidTable = true;
+        delete rec._pendingCloudSync;
         if (!isAdm && rec.manager && !isRecordOwnedByManager(rec, myDisplayMgr)) return;
         const p = rec.pay_date ? parseDateParts(rec.pay_date) : null;
         if (p && p.m === 10) return;
@@ -9787,6 +9891,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (typeof purgeStaleDuplicatePaidRecords === 'function') purgeStaleDuplicatePaidRecords();
       if (typeof autoMigrateAnuradhaToSubhashree === 'function') autoMigrateAnuradhaToSubhashree();
       localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
+      try { localStorage.removeItem('shaha_pinned_paid_cases_v1'); } catch (_) {}
       if (maxUpdatedAt) localStorage.setItem(cursorStorageKey, maxUpdatedAt);
       return true;
     }
@@ -19899,7 +20004,8 @@ const CANONICAL_CALLER_DIRECTORY = {
                   }
                 }
               } catch(e) {}
-              if (typeof restorePinnedPaidCases === 'function') {
+              const { isAdm: authIsAdm, myMgrName: authMgrKey } = getPaidFileStorageKeys();
+              if (typeof restorePinnedPaidCases === 'function' && !(typeof isNormalizedPaidModeLikelyActive === 'function' && isNormalizedPaidModeLikelyActive(authIsAdm, authMgrKey))) {
                 restorePinnedPaidCases();
               }
               syncLiveCollectionFromPaidFile(false);
@@ -20321,7 +20427,8 @@ const CANONICAL_CALLER_DIRECTORY = {
               paidFileRecords = Array.from(mapL.values());
             }
           }
-          if (typeof restorePinnedPaidCases === 'function') {
+          const { isAdm: loginIsAdm, myMgrName: loginMgrKey } = getPaidFileStorageKeys();
+          if (typeof restorePinnedPaidCases === 'function' && !(typeof isNormalizedPaidModeLikelyActive === 'function' && isNormalizedPaidModeLikelyActive(loginIsAdm, loginMgrKey))) {
             restorePinnedPaidCases(paidFileRecords, isAdmRole ? '' : myDisplayName);
           }
         } catch(e) {}
@@ -20818,221 +20925,308 @@ const CANONICAL_CALLER_DIRECTORY = {
       }
     }
 
+    /** Find an existing paid case matching UTR or (Customer ID, Date, Amount) across local memory and cloud paid_records. */
+    async function findPaidDuplicateForSave(editIdStr, custId, payDate, amount, narr) {
+      const cleanEditId = String(editIdStr || '');
+      const cCid = String(custId || '').trim().toUpperCase();
+      const cNarr = String(narr || '').replace(/\s+/g, ' ').trim().toUpperCase();
+      const isMatch = (r) => {
+        if (!r || String(r.id) === cleanEditId || r.deleted) return false;
+        if (typeof deletedPaidRecordIds !== 'undefined' && deletedPaidRecordIds.has(String(r.id))) return false;
+        const rCid = String(r.cust_id || '').trim().toUpperCase();
+        const rAmt = Number(r.amount) || 0;
+        const rNarr = String(r.narr || '').replace(/\s+/g, ' ').trim().toUpperCase();
+        const sameCust = Boolean(cCid && rCid === cCid);
+        const sameAmt = Math.abs(rAmt - amount) < 0.01;
+        const sameDate = typeof isSameDate === 'function' ? isSameDate(r.pay_date, payDate) : false;
+        const sameNarr = Boolean(cNarr.length >= 6 && rNarr === cNarr && (sameCust || sameAmt));
+        if (sameNarr || (sameCust && sameAmt && sameDate)) {
+          return { rec: r, sameCust, sameAmt, sameDate, sameNarr: Boolean(cNarr && rNarr === cNarr) };
+        }
+        return false;
+      };
+
+      for (const r of (paidFileRecords || [])) {
+        const hit = isMatch(r);
+        if (hit) return hit;
+      }
+
+      if (supabaseClient && typeof isPaidRecordsTableReady === 'function' && await isPaidRecordsTableReady()) {
+        try {
+          const queries = [
+            supabaseClient
+              .from('paid_records')
+              .select('id,cust_id,cust_name,pay_date,amount,narr,officer,manager')
+              .eq('deleted', false)
+              .ilike('cust_id', custId)
+              .limit(50)
+          ];
+          if (cNarr.length >= 6) {
+            queries.push(
+              supabaseClient
+                .from('paid_records')
+                .select('id,cust_id,cust_name,pay_date,amount,narr,officer,manager')
+                .eq('deleted', false)
+                .ilike('narr', narr)
+                .limit(50)
+            );
+          }
+          const results = await Promise.all(queries);
+          for (const res of results) {
+            if (res && !res.error && Array.isArray(res.data)) {
+              for (const row of res.data) {
+                const hit = isMatch(row);
+                if (hit) return hit;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
     async function savePaidCase() {
       if (currentRole === 'MANAGEMENT') {
         showToast('View Only: Senior Management cannot modify paid cases.', 'info');
         return;
       }
-      const editIdStr = document.getElementById('paid-edit-id').value;
-      const custId = document.getElementById('paid-input-cust-id').value.trim();
-      const custName = document.getElementById('paid-input-cust-name').value.trim().toUpperCase();
-      let payDate = document.getElementById('paid-input-date').value.trim();
-      const amount = parseFloat(document.getElementById('paid-input-amount').value) || 0;
-      const portfolio = document.getElementById('paid-input-portfolio').value.trim() || 'SCB CC';
-      const mode = (document.getElementById('paid-input-mode') ? document.getElementById('paid-input-mode').value : 'ONLINE') || 'ONLINE';
-      const bank = document.getElementById('paid-input-bank').value;
-      const narr = document.getElementById('paid-input-narr').value.trim();
-      const isSplit = document.getElementById('paid-check-split').checked;
-
-      if (!custId || !custName || !amount || amount <= 0) {
-        showToast('Please fill Customer ID, Customer Name, and a valid Amount.', 'error');
-        return;
-      }
-
-      const pd = parseDateParts(payDate);
-      const pdObj = pd ? new Date(pd.y, pd.m - 1, pd.d) : null;
-      if (!pdObj || pd.y < 2000 || pdObj.getFullYear() !== pd.y || pdObj.getMonth() !== pd.m - 1 || pdObj.getDate() !== pd.d) {
-        showToast('Please enter a valid payment date, for example 07-Nov-2026.', 'error');
-        return;
-      }
-      payDate = normalizePaymentDateStr(payDate);
-      const dup = paidFileRecords.find(r => String(r.id) !== String(editIdStr) && (
-        (narr && String(r.narr || '').trim().toUpperCase() === narr.toUpperCase()) ||
-        (String(r.cust_id || '').trim().toUpperCase() === custId.toUpperCase() && Number(r.amount) === amount && isSameDate(r.pay_date, payDate))));
-      if (dup && !confirm(`A paid case with the same UTR, or the same customer ID, date and amount, already exists (${dup.cust_name}, ${dup.pay_date}, ₹${dup.amount}). Save anyway?`)) return;
-
-      let officer = "";
-      let splits = null;
-
-      if (isSplit) {
-        const off1 = normalizeCreditTraingleName((document.getElementById('split-caller-1') ? document.getElementById('split-caller-1').value : '').trim().toUpperCase());
-        const pct1 = parseFloat(document.getElementById('split-pct-1').value);
-        const off2 = normalizeCreditTraingleName((document.getElementById('split-caller-2') ? document.getElementById('split-caller-2').value : '').trim().toUpperCase());
-        const pct2 = parseFloat(document.getElementById('split-pct-2').value);
-
-        if (!off1 || !off2) {
-          showToast('Please select both callers from the MIS dropdown for the split.', 'error');
-          return;
-        }
-        if (!(pct1 >= 0) || !(pct2 >= 0) || pct1 + pct2 !== 100) {
-          showToast('Split percentages must sum to 100%.', 'error');
-          return;
-        }
-
-        officer = `${off1} (${pct1}%) / ${off2} (${pct2}%)`;
-        splits = [
-          { officer: off1, pct: pct1, amount: (amount * pct1) / 100 },
-          { officer: off2, pct: pct2, amount: (amount * pct2) / 100 }
-        ];
-      } else {
-        const sel = document.getElementById('paid-select-officer');
-        officer = normalizeCreditTraingleName((sel ? sel.value : '').trim().toUpperCase());
-        if (!officer && editIdStr) {
-          const existingEditRec = paidFileRecords.find(r => String(r.id) === String(editIdStr));
-          const dsOrig = (document.getElementById('paid-edit-id') && document.getElementById('paid-edit-id').dataset.origOfficer) || '';
-          const fallbackOff = normalizeCreditTraingleName(String(dsOrig || (existingEditRec && existingEditRec.officer) || '').trim().toUpperCase());
-          if (fallbackOff) officer = fallbackOff;
-        }
-        if (!officer) {
-          showToast('Please select a recovery officer from your Daily MIS dropdown.', 'error');
-          if (sel) sel.focus();
-          return;
-        }
-      }
-
-      // Resolve manager name based on modal manager selection or role
-      const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
-      let managerName = '';
-      const modalMgrSelect = document.getElementById('paid-modal-manager');
-      if (modalMgrSelect && modalMgrSelect.value && modalMgrSelect.value.trim()) {
-        managerName = modalMgrSelect.value.trim();
-      } else if (!isGlobalViewer) {
-        managerName = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Manager';
-      } else {
-        managerName = getCallerCanonicalManager(isSplit && splits ? splits[0].officer : officer) || 'Manager';
-      }
-      if (managerName.toUpperCase() === 'ANURADHA' || ['VENUGOPALA', 'GOPAL', 'AMBIKA'].some(k => (officer || '').toUpperCase().includes(k))) {
-        managerName = 'SUBHASHREE';
-      }
-      const myMgrName = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
-
-      const validateCallerInMis = (cName) => {
-        if (!cName) return false;
-        const cleanC = cName.trim().toUpperCase();
-        const checkMgr = !isGlobalViewer ? myMgrName : (managerName && managerName !== 'Manager' ? managerName : '');
-        return (leaderboardOfficers || []).some(o => {
-          if (!o || isOfficerTombstoned(o) || isCallerExited(o) || isManagerName(o.name)) return false;
-          if (checkMgr && !isCallerBelongingToManager(o, checkMgr)) return false;
-          return (typeof isOfficerMatch === 'function' && isOfficerMatch(o, cleanC)) ||
-                 String(o.name || '').trim().toUpperCase() === cleanC ||
-                 cleanC.replace(/\([^)]*\)/g, '').replace(/\./g, '').trim() === String(o.name || '').replace(/\./g, '').trim();
-        });
-      };
-
-      if (!editIdStr) {
-        if (isSplit && splits) {
-          for (const s of splits) {
-            if (!validateCallerInMis(s.officer)) {
-              showToast(`Caller '${s.officer}' is not available in Daily MIS! Please select an active caller from the dropdown.`, 'error');
-              return;
-            }
-          }
-        } else {
-          if (!validateCallerInMis(officer)) {
-            showToast(`Caller '${officer}' is not available in Daily MIS! Please select an active caller from the dropdown.`, 'error');
-            return;
-          }
-        }
-      }
-
-      const pickedCallers = isSplit && splits ? splits.map(x => x.officer) : [officer];
-      const isEditOfSameCaller = editIdStr && paidFileRecords.some(r => String(r.id) === String(editIdStr) && r.officer === officer);
-      const inactivePick = pickedCallers.find(n => n && !leaderboardOfficers.some(o => !o.inactive && isOfficerMatch(o, n)) && leaderboardOfficers.some(o => o.inactive && isOfficerMatch(o, n)));
-      if (inactivePick && !isEditOfSameCaller) {
-        showToast(`Caller ${inactivePick} is inactive. Mark the caller active in the MIS first.`, 'error');
-        return;
-      }
-
-      let savedRecForPin = null;
-      let oldRecMgrKey = '';
-      if (editIdStr) {
-        const idx = paidFileRecords.findIndex(r => String(r.id) === String(editIdStr));
-        if (idx >= 0) {
-          oldRecMgrKey = typeof getManagerStorageKey === 'function' ? getManagerStorageKey(paidFileRecords[idx].manager) : '';
-          const prevTs = Math.max(Number(paidFileRecords[idx]._updatedAt) || 0, Number(paidFileRecords[idx]._pinnedAt) || 0);
-          const nowTs = Math.max(Date.now(), prevTs + 1);
-          paidFileRecords[idx] = {
-            ...paidFileRecords[idx],
-            cust_id: custId,
-            cust_name: custName,
-            pay_date: payDate,
-            amount: amount,
-            portfolio: portfolio,
-            mode: mode,
-            bank: bank,
-            narr: narr,
-            manager: managerName || paidFileRecords[idx].manager,
-            locked_manager: managerName || paidFileRecords[idx].locked_manager,
-            officer: officer || paidFileRecords[idx].officer,
-            officer_locked: true,
-            locked_officer: (officer || paidFileRecords[idx].officer),
-            splits: splits,
-            _updatedAt: nowTs,
-            _pinnedAt: nowTs,
-            _updatedBy: (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Admin'
-          };
-          savedRecForPin = paidFileRecords[idx];
-          showToast(`Updated payment for ${custName}!`, 'success');
-        } else {
-          console.warn('Could not find record for id:', editIdStr);
-          showToast('Record not found in memory. Please click Refresh and try again.', 'error');
-          return;
-        }
-      } else {
-        const newRecord = {
-          id: Date.now(),
-          cust_id: custId,
-          cust_name: custName,
-          portfolio: portfolio,
-          pay_date: payDate,
-          amount: amount,
-          mode: mode,
-          narr: narr,
-          bank: bank,
-          officer: officer, officer_locked: true, locked_officer: officer, locked_manager: managerName,
-          manager: managerName,
-          splits: splits
-        };
-        const nowTs = Date.now();
-        newRecord._updatedAt = nowTs;
-        newRecord._pinnedAt = nowTs;
-        newRecord._updatedBy = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Admin';
-        paidFileRecords.unshift(newRecord);
-        savedRecForPin = newRecord;
-        showToast(`Added ₹${amount.toLocaleString('en-IN')} payment for ${custName}!`, 'success');
-      }
-
-      const officerCountBefore = Array.isArray(leaderboardOfficers) ? leaderboardOfficers.length : 0;
-      if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
-      renderPaidFileTable();
-      syncLiveCollectionFromPaidFile(false);
-
-      // Instantly persist in manager local storage partition
-      try {
-        if (typeof getPaidFileStorageKeys === 'function') {
-          const { localKey } = getPaidFileStorageKeys();
-          if (localKey) localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
-        }
-      } catch(e) {}
-
-      if (isGlobalViewer) {
-        try {
-          localStorage.setItem('shaha_paid_file_records_admin', JSON.stringify(paidFileRecords));
-        } catch(e) {}
-      }
-
+      if (window._isSavingPaidCase) return;
+      window._isSavingPaidCase = true;
       const saveBtn = document.querySelector('#paid-case-modal button[onclick="savePaidCase()"]');
       const origBtnText = saveBtn ? saveBtn.innerText : 'Save Paid Case';
       if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.innerText = 'Saving to Database...';
+        saveBtn.innerText = 'Checking...';
       }
+      let shouldCloseModal = false;
       try {
+        const editIdStr = document.getElementById('paid-edit-id').value;
+        const custId = document.getElementById('paid-input-cust-id').value.trim();
+        const custName = document.getElementById('paid-input-cust-name').value.trim().toUpperCase();
+        let payDate = document.getElementById('paid-input-date').value.trim();
+        const amount = parseFloat(document.getElementById('paid-input-amount').value) || 0;
+        const portfolio = document.getElementById('paid-input-portfolio').value.trim() || 'SCB CC';
+        const mode = (document.getElementById('paid-input-mode') ? document.getElementById('paid-input-mode').value : 'ONLINE') || 'ONLINE';
+        const bank = document.getElementById('paid-input-bank').value;
+        const narr = document.getElementById('paid-input-narr').value.trim();
+        const isSplit = document.getElementById('paid-check-split').checked;
+
+        if (!custId || !custName || !amount || amount <= 0) {
+          showToast('Please fill Customer ID, Customer Name, and a valid Amount.', 'error');
+          return;
+        }
+
+        const pd = parseDateParts(payDate);
+        const pdObj = pd ? new Date(pd.y, pd.m - 1, pd.d) : null;
+        if (!pdObj || pd.y < 2000 || pdObj.getFullYear() !== pd.y || pdObj.getMonth() !== pd.m - 1 || pdObj.getDate() !== pd.d) {
+          showToast('Please enter a valid payment date, for example 07-Nov-2026.', 'error');
+          return;
+        }
+        payDate = normalizePaymentDateStr(payDate);
+
+        let officer = "";
+        let splits = null;
+
+        if (isSplit) {
+          const off1 = normalizeCreditTraingleName((document.getElementById('split-caller-1') ? document.getElementById('split-caller-1').value : '').trim().toUpperCase());
+          const pct1 = parseFloat(document.getElementById('split-pct-1').value);
+          const off2 = normalizeCreditTraingleName((document.getElementById('split-caller-2') ? document.getElementById('split-caller-2').value : '').trim().toUpperCase());
+          const pct2 = parseFloat(document.getElementById('split-pct-2').value);
+
+          if (!off1 || !off2) {
+            showToast('Please select both callers from the MIS dropdown for the split.', 'error');
+            return;
+          }
+          if (!(pct1 >= 0) || !(pct2 >= 0) || pct1 + pct2 !== 100) {
+            showToast('Split percentages must sum to 100%.', 'error');
+            return;
+          }
+
+          officer = `${off1} (${pct1}%) / ${off2} (${pct2}%)`;
+          splits = [
+            { officer: off1, pct: pct1, amount: (amount * pct1) / 100 },
+            { officer: off2, pct: pct2, amount: (amount * pct2) / 100 }
+          ];
+        } else {
+          const sel = document.getElementById('paid-select-officer');
+          officer = normalizeCreditTraingleName((sel ? sel.value : '').trim().toUpperCase());
+          if (!officer && editIdStr) {
+            const existingEditRec = paidFileRecords.find(r => String(r.id) === String(editIdStr));
+            const dsOrig = (document.getElementById('paid-edit-id') && document.getElementById('paid-edit-id').dataset.origOfficer) || '';
+            const fallbackOff = normalizeCreditTraingleName(String(dsOrig || (existingEditRec && existingEditRec.officer) || '').trim().toUpperCase());
+            if (fallbackOff) officer = fallbackOff;
+          }
+          if (!officer) {
+            showToast('Please select a recovery officer from your Daily MIS dropdown.', 'error');
+            if (sel) sel.focus();
+            return;
+          }
+        }
+
+        // Resolve manager name based on modal manager selection or role
+        const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
+        let managerName = '';
+        const modalMgrSelect = document.getElementById('paid-modal-manager');
+        if (modalMgrSelect && modalMgrSelect.value && modalMgrSelect.value.trim()) {
+          managerName = modalMgrSelect.value.trim();
+        } else if (!isGlobalViewer) {
+          managerName = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Manager';
+        } else {
+          managerName = getCallerCanonicalManager(isSplit && splits ? splits[0].officer : officer) || 'Manager';
+        }
+        if (managerName.toUpperCase() === 'ANURADHA' || ['VENUGOPALA', 'GOPAL', 'AMBIKA'].some(k => (officer || '').toUpperCase().includes(k))) {
+          managerName = 'SUBHASHREE';
+        }
+        const myMgrName = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
+
+        const validateCallerInMis = (cName) => {
+          if (!cName) return false;
+          const cleanC = cName.trim().toUpperCase();
+          const checkMgr = !isGlobalViewer ? myMgrName : (managerName && managerName !== 'Manager' ? managerName : '');
+          return (leaderboardOfficers || []).some(o => {
+            if (!o || isOfficerTombstoned(o) || isCallerExited(o) || isManagerName(o.name)) return false;
+            if (checkMgr && !isCallerBelongingToManager(o, checkMgr)) return false;
+            return (typeof isOfficerMatch === 'function' && isOfficerMatch(o, cleanC)) ||
+                   String(o.name || '').trim().toUpperCase() === cleanC ||
+                   cleanC.replace(/\([^)]*\)/g, '').replace(/\./g, '').trim() === String(o.name || '').replace(/\./g, '').trim();
+          });
+        };
+
+        if (!editIdStr) {
+          if (isSplit && splits) {
+            for (const s of splits) {
+              if (!validateCallerInMis(s.officer)) {
+                showToast(`Caller '${s.officer}' is not available in Daily MIS! Please select an active caller from the dropdown.`, 'error');
+                return;
+              }
+            }
+          } else {
+            if (!validateCallerInMis(officer)) {
+              showToast(`Caller '${officer}' is not available in Daily MIS! Please select an active caller from the dropdown.`, 'error');
+              return;
+            }
+          }
+        }
+
+        const pickedCallers = isSplit && splits ? splits.map(x => x.officer) : [officer];
+        const isEditOfSameCaller = editIdStr && paidFileRecords.some(r => String(r.id) === String(editIdStr) && r.officer === officer);
+        const inactivePick = pickedCallers.find(n => n && !leaderboardOfficers.some(o => !o.inactive && isOfficerMatch(o, n)) && leaderboardOfficers.some(o => o.inactive && isOfficerMatch(o, n)));
+        if (inactivePick && !isEditOfSameCaller) {
+          showToast(`Caller ${inactivePick} is inactive. Mark the caller active in the MIS first.`, 'error');
+          return;
+        }
+
+        // Cross-manager & live cloud duplicate check before mutating state
+        const dupHit = await findPaidDuplicateForSave(editIdStr, custId, payDate, amount, narr);
+        if (dupHit && dupHit.rec) {
+          const dup = dupHit.rec;
+          const dupMgr = dup.manager || '-';
+          const dupOff = dup.officer || '-';
+          if (!editIdStr && dupHit.sameCust && dupHit.sameAmt && dupHit.sameDate && dupHit.sameNarr) {
+            showToast(`Duplicate Blocked: Same UTR/Ref (${dup.narr}) for ${dup.cust_name} is already saved under ${dupMgr} (${dupOff}). Edit existing case or use Split Caller instead.`, 'error');
+            return;
+          }
+          const sameMgrAndCaller = getManagerStorageKey(dupMgr) === getManagerStorageKey(managerName) &&
+            normalizeCreditTraingleName(dupOff).toUpperCase() === officer.toUpperCase();
+          const ownerNote = !sameMgrAndCaller
+            ? `\n(Already entered under Manager: ${dupMgr}, Caller: ${dupOff})`
+            : `\n(Already entered under ${dupOff})`;
+          if (!confirm(`⚠️ A paid case with the same Customer ID, Date & Amount — or matching UTR — already exists!\n\n• Customer: ${dup.cust_name} (${dup.cust_id})\n• Date: ${dup.pay_date} | Amount: ₹${Number(dup.amount || 0).toLocaleString('en-IN')}\n• UTR/Ref: ${dup.narr || 'None'}${ownerNote}\n\nAgar Split karna hai to duplicate add na karein — existing entry ko Edit karein.\nSave anyway?`)) {
+            return;
+          }
+        }
+
+        if (saveBtn) saveBtn.innerText = 'Saving to Database...';
+
+        let savedRecForPin = null;
+        let oldRecMgrKey = '';
+        if (editIdStr) {
+          const idx = paidFileRecords.findIndex(r => String(r.id) === String(editIdStr));
+          if (idx >= 0) {
+            oldRecMgrKey = typeof getManagerStorageKey === 'function' ? getManagerStorageKey(paidFileRecords[idx].manager) : '';
+            const prevTs = Math.max(Number(paidFileRecords[idx]._updatedAt) || 0, Number(paidFileRecords[idx]._pinnedAt) || 0);
+            const nowTs = Math.max(Date.now(), prevTs + 1);
+            paidFileRecords[idx] = {
+              ...paidFileRecords[idx],
+              cust_id: custId,
+              cust_name: custName,
+              pay_date: payDate,
+              amount: amount,
+              portfolio: portfolio,
+              mode: mode,
+              bank: bank,
+              narr: narr,
+              manager: managerName || paidFileRecords[idx].manager,
+              locked_manager: managerName || paidFileRecords[idx].locked_manager,
+              officer: officer || paidFileRecords[idx].officer,
+              officer_locked: true,
+              locked_officer: (officer || paidFileRecords[idx].officer),
+              splits: splits,
+              _updatedAt: nowTs,
+              _pinnedAt: nowTs,
+              _pendingCloudSync: true,
+              _updatedBy: (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Admin'
+            };
+            savedRecForPin = paidFileRecords[idx];
+            showToast(`Updated payment for ${custName}!`, 'success');
+          } else {
+            console.warn('Could not find record for id:', editIdStr);
+            showToast('Record not found in memory. Please click Refresh and try again.', 'error');
+            return;
+          }
+        } else {
+          const newRecord = {
+            id: Date.now(),
+            cust_id: custId,
+            cust_name: custName,
+            portfolio: portfolio,
+            pay_date: payDate,
+            amount: amount,
+            mode: mode,
+            narr: narr,
+            bank: bank,
+            officer: officer, officer_locked: true, locked_officer: officer, locked_manager: managerName,
+            manager: managerName,
+            splits: splits,
+            _pendingCloudSync: true
+          };
+          const nowTs = Date.now();
+          newRecord._updatedAt = nowTs;
+          newRecord._pinnedAt = nowTs;
+          newRecord._updatedBy = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || 'Admin';
+          paidFileRecords.unshift(newRecord);
+          savedRecForPin = newRecord;
+          showToast(`Added ₹${amount.toLocaleString('en-IN')} payment for ${custName}!`, 'success');
+        }
+        shouldCloseModal = true;
+
+        const officerCountBefore = Array.isArray(leaderboardOfficers) ? leaderboardOfficers.length : 0;
+        if (typeof updatePaidDateFilterDropdown === 'function') updatePaidDateFilterDropdown();
+        renderPaidFileTable();
+        syncLiveCollectionFromPaidFile(false);
+
+        const persistPaidPartitionsLocal = () => {
+          try {
+            if (typeof getPaidFileStorageKeys === 'function') {
+              const { localKey } = getPaidFileStorageKeys();
+              if (localKey) localStorage.setItem(localKey, JSON.stringify(paidFileRecords));
+            }
+          } catch(e) {}
+          if (isGlobalViewer) {
+            try {
+              localStorage.setItem('shaha_paid_file_records_admin', JSON.stringify(paidFileRecords));
+            } catch(e) {}
+          }
+        };
+        persistPaidPartitionsLocal();
+
         let savedViaRowTable = false;
         if (savedRecForPin && typeof upsertSinglePaidRecordToCloud === 'function' && await isPaidRecordsTableReady()) {
           savedViaRowTable = await upsertSinglePaidRecordToCloud(savedRecForPin);
         }
         if (savedViaRowTable) {
+          if (savedRecForPin) delete savedRecForPin._pendingCloudSync;
+          persistPaidPartitionsLocal();
           _companyViewFetchedAt = 0;
           if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
           if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
@@ -21052,11 +21246,12 @@ const CANONICAL_CALLER_DIRECTORY = {
           await saveLeaderboardToCloud();
         }
       } finally {
+        window._isSavingPaidCase = false;
         if (saveBtn) {
           saveBtn.disabled = false;
           saveBtn.innerText = origBtnText;
         }
-        closePaidCaseModal();
+        if (shouldCloseModal) closePaidCaseModal();
       }
     }
 
