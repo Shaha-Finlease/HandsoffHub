@@ -5301,20 +5301,80 @@
       }
     }
 
+    function _normSpaceUpper(v) {
+      return String(v || '').replace(/\s+/g, ' ').toUpperCase().trim();
+    }
+
+    function _normNoDotUpper(v) {
+      return String(v || '').replace(/\./g, '').replace(/\s+/g, ' ').toUpperCase().trim();
+    }
+
+    let _tombstoneSyncQueue = Promise.resolve();
+    const _pendingTombAddOff = new Set();
+    const _pendingTombDelOff = new Set();
+    const _pendingTombAddPaid = new Set();
+    const _pendingTombDelPaid = new Set();
+
+    function _normalizeTombKeyStr(k) {
+      const s = _normSpaceUpper(k);
+      if (!s) return '';
+      const idxU = s.indexOf('_');
+      if (idxU >= 0) {
+        return `${_normSpaceUpper(s.slice(0, idxU))}_${_normSpaceUpper(s.slice(idxU + 1))}`;
+      }
+      return s;
+    }
+
+    function _isOfficerTombKeyPendingRemoved(k) {
+      const ku = _normalizeTombKeyStr(k);
+      if (!ku) return false;
+      if (_pendingTombDelOff.has(ku)) return true;
+      const kuNoDot = _normNoDotUpper(ku);
+      if (kuNoDot && _pendingTombDelOff.has(kuNoDot)) return true;
+      const idxU = ku.indexOf('_');
+      const suffix = idxU >= 0 ? ku.slice(idxU + 1) : ku;
+      const suffixNoDot = _normNoDotUpper(suffix);
+      if (_pendingTombDelOff.has(`__SUFFIX__${suffix}`)) return true;
+      if (suffixNoDot && _pendingTombDelOff.has(`__SUFFIX_NODOT__${suffixNoDot}`)) return true;
+      return false;
+    }
+
+    function markOfficerTombstoneAdded(key) {
+      const norm = _normalizeTombKeyStr(key);
+      if (!norm) return;
+      deletedOfficerKeys.add(norm);
+      _pendingTombAddOff.add(norm);
+      _pendingTombDelOff.delete(norm);
+      const idxU = norm.indexOf('_');
+      const suffix = idxU >= 0 ? norm.slice(idxU + 1) : norm;
+      _pendingTombDelOff.delete(`__SUFFIX__${suffix}`);
+      const suffixNoDot = _normNoDotUpper(suffix);
+      if (suffixNoDot) _pendingTombDelOff.delete(`__SUFFIX_NODOT__${suffixNoDot}`);
+      try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+    }
+
+    function markPaidTombstoneAdded(id) {
+      const sid = String(id || '').trim();
+      if (!sid) return;
+      deletedPaidRecordIds.add(sid);
+      _pendingTombAddPaid.add(sid);
+      _pendingTombDelPaid.delete(sid);
+    }
+
     function isOfficerTombstoned(o) {
       if (!o) return true;
-      const oName = String(o.name || '').toUpperCase().trim();
+      const oName = _normSpaceUpper(o.name);
       if (oName === 'SAROJ' || oName === 'CUSTOMER SERVICE') return false;
       if (o.isManagerSelf || (o.name && (o.name.includes('(SELF)') || o.name.includes('DIRECT')))) return false;
       if (isManagerName(o.name)) return true;
       if (o.manager && isUserDeleted(o.manager)) return true;
-      const oMgr = String(o.manager || '').toUpperCase().trim();
+      const oMgr = _normSpaceUpper(o.manager);
       const k1 = oMgr ? `${oMgr}_${oName}` : oName;
       if (deletedOfficerKeys.has(k1)) return true;
       if (!oMgr && deletedOfficerKeys.has(oName)) return true;
       for (const k of deletedOfficerKeys) {
         if (!k) continue;
-        const ku = String(k).toUpperCase().trim();
+        const ku = _normalizeTombKeyStr(k);
         if (ku === k1) return true;
         if (!ku.includes('_') && ku === oName) return true;
         if (ku.includes('_') && oMgr) {
@@ -5333,13 +5393,26 @@
       if (!r) return true;
       if (r.id && deletedPaidRecordIds.has(String(r.id))) return true;
       if (r.manager && isUserDeleted(r.manager)) return true;
-      if (r.caller_name && deletedOfficerKeys.has(`${(r.manager || '').toUpperCase().trim()}_${(r.caller_name || '').toUpperCase().trim()}`)) return true;
+      if (r.caller_name && deletedOfficerKeys.has(`${_normSpaceUpper(r.manager)}_${_normSpaceUpper(r.caller_name)}`)) return true;
       return false;
     }
 
+    function _getActiveManagerUpperSet() {
+      const activeMgrUpperSet = new Set();
+      if (typeof USER_CREDENTIALS !== 'undefined') {
+        for (const uk in USER_CREDENTIALS) {
+          const u = USER_CREDENTIALS[uk];
+          if (!u || (u.role || 'MANAGER').toUpperCase() !== 'MANAGER') continue;
+          const un = _normSpaceUpper(u.name || u.username || uk);
+          if (un && !isUserDeleted(un) && !isUserDeleted(uk)) activeMgrUpperSet.add(un);
+        }
+      }
+      return activeMgrUpperSet;
+    }
+
     async function syncDeletedTombstonesWithCloud() {
-      if (supabaseClient) {
-        try {
+      if (!supabaseClient) return;
+      try {
         const { data } = await supabaseClient
           .from('bank_transactions')
           .select('narration')
@@ -5348,53 +5421,154 @@
           .order('id', { ascending: false })
           .limit(1);
 
-          if (data && data.length > 0 && data[0].narration) {
-            const cloudTombstones = JSON.parse(data[0].narration);
-            if (cloudTombstones.officers && Array.isArray(cloudTombstones.officers)) {
-              const activeMgrUpperSet = new Set();
-              if (typeof USER_CREDENTIALS !== 'undefined') {
-                for (const uk in USER_CREDENTIALS) {
-                  const u = USER_CREDENTIALS[uk];
-                  if (!u || (u.role || 'MANAGER').toUpperCase() !== 'MANAGER') continue;
-                  const un = (u.name || u.username || uk || '').trim().toUpperCase();
-                  if (un && !isUserDeleted(un) && !isUserDeleted(uk)) activeMgrUpperSet.add(un);
-                }
-              }
+        if (data && data.length > 0 && data[0].narration) {
+          const cloudTombstones = JSON.parse(data[0].narration);
+          if (cloudTombstones && typeof cloudTombstones === 'object') {
+            if (Array.isArray(cloudTombstones.officers)) {
+              const activeMgrUpperSet = _getActiveManagerUpperSet();
+              const nextOff = new Set();
               cloudTombstones.officers.forEach(k => {
-                const ku = String(k || '').toUpperCase().trim();
+                const ku = _normalizeTombKeyStr(k);
+                if (!ku) return;
                 for (const am of activeMgrUpperSet) {
                   if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
                 }
-                deletedOfficerKeys.add(k);
+                if (_isOfficerTombKeyPendingRemoved(ku)) return;
+                nextOff.add(ku);
               });
+              _pendingTombAddOff.forEach(k => {
+                const ku = _normalizeTombKeyStr(k);
+                if (ku && !_isOfficerTombKeyPendingRemoved(ku)) nextOff.add(ku);
+              });
+              deletedOfficerKeys = nextOff;
             }
-            if (cloudTombstones.paidRecords && Array.isArray(cloudTombstones.paidRecords)) {
-              cloudTombstones.paidRecords.forEach(id => deletedPaidRecordIds.add(String(id)));
+            if (Array.isArray(cloudTombstones.paidRecords)) {
+              const nextPaid = new Set();
+              cloudTombstones.paidRecords.forEach(id => {
+                const sid = String(id || '').trim();
+                if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
+              });
+              _pendingTombAddPaid.forEach(id => {
+                const sid = String(id || '').trim();
+                if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
+              });
+              deletedPaidRecordIds = nextPaid;
             }
+            try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
             localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
             localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
           }
-        } catch(e) {}
-      }
+        }
+      } catch(e) {}
     }
 
     async function saveDeletedTombstonesToCloud() {
       localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
       localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
-      if (supabaseClient) {
+      if (!supabaseClient) return;
+      const runSave = async () => {
         try {
+          const { data } = await supabaseClient
+            .from('bank_transactions')
+            .select('id, narration')
+            .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
+            .order('updated_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false });
+
+          const activeMgrUpperSet = _getActiveManagerUpperSet();
+          let hasCloudRow = false;
+          let cloudOff = [];
+          let cloudPaid = [];
+          if (data && data.length > 0 && data[0].narration) {
+            try {
+              const parsed = JSON.parse(data[0].narration);
+              if (parsed && typeof parsed === 'object') {
+                hasCloudRow = true;
+                if (Array.isArray(parsed.officers)) cloudOff = parsed.officers;
+                if (Array.isArray(parsed.paidRecords)) cloudPaid = parsed.paidRecords;
+              }
+            } catch(_) {}
+          }
+
+          const mergedOff = new Set();
+          if (hasCloudRow) {
+            cloudOff.forEach(k => {
+              const ku = _normalizeTombKeyStr(k);
+              if (!ku) return;
+              for (const am of activeMgrUpperSet) {
+                if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
+              }
+              if (_isOfficerTombKeyPendingRemoved(ku)) return;
+              mergedOff.add(ku);
+            });
+          } else {
+            deletedOfficerKeys.forEach(k => {
+              const ku = _normalizeTombKeyStr(k);
+              if (ku && !_isOfficerTombKeyPendingRemoved(ku)) mergedOff.add(ku);
+            });
+          }
+          _pendingTombAddOff.forEach(k => {
+            const ku = _normalizeTombKeyStr(k);
+            if (ku && !_isOfficerTombKeyPendingRemoved(ku)) mergedOff.add(ku);
+          });
+
+          const mergedPaid = new Set();
+          if (hasCloudRow) {
+            cloudPaid.forEach(id => {
+              const sid = String(id || '').trim();
+              if (sid && !_pendingTombDelPaid.has(sid)) mergedPaid.add(sid);
+            });
+          } else {
+            deletedPaidRecordIds.forEach(id => {
+              const sid = String(id || '').trim();
+              if (sid && !_pendingTombDelPaid.has(sid)) mergedPaid.add(sid);
+            });
+          }
+          _pendingTombAddPaid.forEach(id => {
+            const sid = String(id || '').trim();
+            if (sid && !_pendingTombDelPaid.has(sid)) mergedPaid.add(sid);
+          });
+
+          deletedOfficerKeys = mergedOff;
+          deletedPaidRecordIds = mergedPaid;
+          try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+          localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
+          localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
+
           const payload = {
             officers: Array.from(deletedOfficerKeys),
             paidRecords: Array.from(deletedPaidRecordIds)
           };
-          const { data } = await supabaseClient.from('bank_transactions').select('id').eq('ref_no', 'SYS_DELETED_TOMBSTONES').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false });
+          const payloadJson = JSON.stringify(payload);
+          let writeOk = false;
           if (data && data.length > 0) {
-            await supabaseClient.from('bank_transactions').update({ narration: JSON.stringify(payload), updated_at: new Date().toISOString() }).eq('ref_no', 'SYS_DELETED_TOMBSTONES');
+            const { error } = await supabaseClient
+              .from('bank_transactions')
+              .update({ narration: payloadJson, updated_at: new Date().toISOString() })
+              .eq('id', data[0].id);
+            writeOk = !error;
+            if (writeOk && data.length > 1) {
+              await supabaseClient.from('bank_transactions').delete().in('id', data.slice(1).map(d => d.id));
+            }
           } else {
-            await supabaseClient.from('bank_transactions').insert([{ bank_name: 'SYSTEM', ref_no: 'SYS_DELETED_TOMBSTONES', tx_date: '01-01-2026', amount: 0, narration: JSON.stringify(payload), status: 'SYSTEM' }]);
+            const { error } = await supabaseClient
+              .from('bank_transactions')
+              .insert([{ bank_name: 'SYSTEM', ref_no: 'SYS_DELETED_TOMBSTONES', tx_date: '01-01-2026', amount: 0, narration: payloadJson, status: 'SYSTEM' }]);
+            writeOk = !error;
+          }
+          if (writeOk) {
+            _pendingTombAddOff.clear();
+            _pendingTombDelOff.clear();
+            _pendingTombAddPaid.clear();
+            _pendingTombDelPaid.clear();
+            if (typeof notifyOtherSystemsLocal === 'function') {
+              notifyOtherSystemsLocal('SYS_DELETED_TOMBSTONES');
+            }
           }
         } catch(e) {}
-      }
+      };
+      _tombstoneSyncQueue = _tombstoneSyncQueue.then(runSave, runSave);
+      return _tombstoneSyncQueue;
     }
 
     // --- State Variables ---
@@ -10681,7 +10855,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         if (!Array.isArray(list)) return;
         list.forEach(p => {
           if (!p || !p.name || isManagerName(p.name) || isOfficerTombstoned(p)) return;
-          const cleanName = normalizeCreditTraingleName(String(p.name || '').toUpperCase().trim());
+          const cleanName = normalizeCreditTraingleName(String(p.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
           const mk = getManagerStorageKey(p.manager || '');
           const key = `${mk}_${cleanName}`;
           const prev = byKey.get(key);
@@ -10700,7 +10874,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     function pinNewlyAddedCaller(offObj, options = {}) {
       if (!offObj || !offObj.name || isManagerName(offObj.name)) return;
       try {
-        const cleanName = normalizeCreditTraingleName(String(offObj.name || '').toUpperCase().trim());
+        const cleanName = normalizeCreditTraingleName(String(offObj.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
         const isAdminActor = (currentRole === 'ADMIN' || offObj._updatedBy === 'ADMIN');
         const isMgrActor = (currentRole === 'MANAGER' || (offObj._updatedBy && offObj._updatedBy !== 'ADMIN' && offObj._updatedBy !== 'MASTER_BASELINE_NOV2026'));
         const nowTs = Date.now();
@@ -10728,13 +10902,13 @@ const CANONICAL_CALLER_DIRECTORY = {
     async function updateEditedCallerPin(oldName, oldMgr, updatedObj, options = {}) {
       if (!updatedObj || !updatedObj.name || isManagerName(updatedObj.name)) return;
       try {
-        const cleanOld = normalizeCreditTraingleName(String(oldName || '').toUpperCase().trim());
+        const cleanOld = normalizeCreditTraingleName(String(oldName || '').replace(/\s+/g, ' ').toUpperCase().trim());
         const oldMk = getManagerStorageKey(oldMgr || '');
-        const cleanNew = normalizeCreditTraingleName(String(updatedObj.name || '').toUpperCase().trim());
+        const cleanNew = normalizeCreditTraingleName(String(updatedObj.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
         const newMk = getManagerStorageKey(updatedObj.manager || '');
         const isRenamedOrMoved = (cleanOld && cleanOld !== cleanNew) || (oldMk && oldMk !== newMk);
         const isMatchPin = (p, targetName, targetMk) => {
-          const pName = normalizeCreditTraingleName(String((p && p.name) || '').toUpperCase().trim());
+          const pName = normalizeCreditTraingleName(String((p && p.name) || '').replace(/\s+/g, ' ').toUpperCase().trim());
           const pMk = getManagerStorageKey((p && p.manager) || '');
           return pName === targetName && (!targetMk || !pMk || pMk === targetMk);
         };
@@ -10950,42 +11124,55 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     async function clearCallerTombstone(cleanName, mgrName = '', opts = {}) {
-      const upperName = String(cleanName || '').toUpperCase().replace(/\s+/g, ' ').trim();
+      const upperName = _normSpaceUpper(cleanName);
       if (!upperName) return false;
-      const stripDot = s => String(s || '').toUpperCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
-      const upperNoDot = stripDot(upperName);
+      const upperNoDot = _normNoDotUpper(upperName);
       const canonMgr = (typeof canonicalizeManagerTargetName === 'function' && mgrName)
         ? canonicalizeManagerTargetName(mgrName)
-        : String(mgrName || '').toUpperCase().trim();
-      const mgrVariants = new Set([String(mgrName || '').toUpperCase().trim(), canonMgr].filter(Boolean));
+        : _normSpaceUpper(mgrName);
+      const mgrVariants = new Set([_normSpaceUpper(mgrName), _normSpaceUpper(canonMgr)].filter(Boolean));
       if (typeof USER_CREDENTIALS !== 'undefined' && typeof resolveManagerUserKey === 'function') {
         const rk = resolveManagerUserKey(canonMgr || mgrName);
         if (rk && USER_CREDENTIALS[rk] && Array.isArray(USER_CREDENTIALS[rk].renamedFrom)) {
           USER_CREDENTIALS[rk].renamedFrom.forEach(a => {
-            const up = String(a || '').toUpperCase().trim();
+            const up = _normSpaceUpper(a);
             if (up) mgrVariants.add(up);
           });
         }
       }
-      const beforeSize = deletedOfficerKeys.size;
-      deletedOfficerKeys.delete(upperName);
-      if (upperNoDot) deletedOfficerKeys.delete(upperNoDot);
+      const keysToClear = [upperName];
+      if (upperNoDot) keysToClear.push(upperNoDot);
       mgrVariants.forEach(mv => {
-        deletedOfficerKeys.delete(`${mv}_${upperName}`);
-        if (upperNoDot) deletedOfficerKeys.delete(`${mv}_${upperNoDot}`);
+        keysToClear.push(`${mv}_${upperName}`);
+        if (upperNoDot) keysToClear.push(`${mv}_${upperNoDot}`);
       });
+
+      const beforeSize = deletedOfficerKeys.size;
+      keysToClear.forEach(kc => {
+        deletedOfficerKeys.delete(kc);
+        _pendingTombAddOff.delete(kc);
+        _pendingTombDelOff.add(kc);
+      });
+      _pendingTombDelOff.add(`__SUFFIX__${upperName}`);
+      if (upperNoDot) _pendingTombDelOff.add(`__SUFFIX_NODOT__${upperNoDot}`);
+
       for (const k of Array.from(deletedOfficerKeys)) {
-        const kUp = String(k || '').toUpperCase().trim();
-        const kNoDot = stripDot(kUp);
+        const kUp = _normalizeTombKeyStr(k);
+        const kNoDot = _normNoDotUpper(kUp);
         const idxU = kUp.indexOf('_');
         const kSuffix = idxU >= 0 ? kUp.slice(idxU + 1) : kUp;
-        const kSuffixNoDot = stripDot(kSuffix);
+        const kSuffixNoDot = _normNoDotUpper(kSuffix);
         if (
           kUp === upperName || (upperNoDot && kNoDot === upperNoDot) ||
           kSuffix === upperName || (upperNoDot && kSuffixNoDot === upperNoDot)
         ) {
           deletedOfficerKeys.delete(k);
+          _pendingTombDelOff.add(kUp);
+          if (kNoDot) _pendingTombDelOff.add(kNoDot);
         }
+      }
+      for (const pk of Array.from(_pendingTombAddOff)) {
+        if (_isOfficerTombKeyPendingRemoved(pk)) _pendingTombAddOff.delete(pk);
       }
       const removed = deletedOfficerKeys.size !== beforeSize;
       localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
@@ -11104,11 +11291,11 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function getCallerRegistryKeys(callerName, managerName, aliasesStr = '') {
-      const cleanName = normalizeCreditTraingleName(String(callerName || '').toUpperCase().trim());
+      const cleanName = normalizeCreditTraingleName(String(callerName || '').replace(/\s+/g, ' ').toUpperCase().trim());
       const mKey = getManagerStorageKey(managerName || '');
       const keySet = new Set([`${mKey}_${cleanName}`, `all_${cleanName}`, cleanName]);
       if (aliasesStr) {
-        String(aliasesStr).split(',').map(a => normalizeCreditTraingleName(a.trim().toUpperCase())).filter(Boolean).forEach(al => {
+        String(aliasesStr).split(',').map(a => normalizeCreditTraingleName(a.replace(/\s+/g, ' ').trim().toUpperCase())).filter(Boolean).forEach(al => {
           keySet.add(`${mKey}_${al}`);
           keySet.add(`all_${al}`);
           keySet.add(al);
@@ -11118,7 +11305,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       for (const existingKey in officerTargetRegistry) {
         const ev = officerTargetRegistry[existingKey];
         if (!ev || typeof ev !== 'object') continue;
-        const evName = normalizeCreditTraingleName(String(ev.name || '').toUpperCase().trim());
+        const evName = normalizeCreditTraingleName(String(ev.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
         const evMk = ev.managerKey || getManagerStorageKey(ev.manager || '');
         if (evName === cleanName && (!mKey || !evMk || evMk === mKey || evMk === 'all')) {
           keySet.add(existingKey);
@@ -11147,18 +11334,18 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     function getTargetRegistryKey(callerName, managerName) {
-      const cleanName = String(callerName || '').toUpperCase().trim();
+      const cleanName = String(callerName || '').replace(/\s+/g, ' ').toUpperCase().trim();
       const mKey = getManagerStorageKey(managerName || '');
       return `${mKey}_${cleanName}`;
     }
 
     function recordCallerTargetEdit(callerName, managerName, newTarget, updatedBy = '', callerObj = null, options = {}) {
       if (!callerName) return;
-      const cleanName = normalizeCreditTraingleName(String(callerName || '').toUpperCase().trim());
+      const cleanName = normalizeCreditTraingleName(String(callerName || '').replace(/\s+/g, ' ').toUpperCase().trim());
       const numTarget = Math.max(0, Number(newTarget) || 0);
       const mKey = getManagerStorageKey(managerName || '');
       const key = `${mKey}_${cleanName}`;
-      const existingOff = callerObj || (Array.isArray(leaderboardOfficers) ? (leaderboardOfficers.find(o => String(o.name || '').toUpperCase().trim() === cleanName && (!managerName || isOfficerUnderManager(o, managerName))) || leaderboardOfficers.find(o => String(o.name || '').toUpperCase().trim() === cleanName)) : null);
+      const existingOff = callerObj || (Array.isArray(leaderboardOfficers) ? (leaderboardOfficers.find(o => _normSpaceUpper(o.name) === cleanName && (!managerName || isOfficerUnderManager(o, managerName))) || leaderboardOfficers.find(o => _normSpaceUpper(o.name) === cleanName)) : null);
       const isAdminActor = (currentRole === 'ADMIN' || updatedBy === 'ADMIN');
       const isMgrActor = (currentRole === 'MANAGER' || (updatedBy && updatedBy !== 'ADMIN' && updatedBy !== 'MASTER_BASELINE_NOV2026'));
       const activeMgrName = (currentUser ? (currentUser.name || currentUser.username) : managerName) || managerName || '';
@@ -12867,7 +13054,7 @@ const CANONICAL_CALLER_DIRECTORY = {
               const masterList = JSON.parse(mData[0].narration);
               if (Array.isArray(masterList)) {
                 masterList.filter(o => o && !isOfficerTombstoned(o) && isOfficerUnderManager(o, myDisplayName)).forEach(o => {
-                  const cName = String(o.name || '').toUpperCase().trim();
+                  const cName = _normSpaceUpper(o.name);
                   if (cName) myCallersMap.set(cName, Object.assign({}, o, { name: cName, manager: o.manager || myDisplayName }));
                 });
               }
@@ -12899,7 +13086,7 @@ const CANONICAL_CALLER_DIRECTORY = {
                   const cloudList = JSON.parse(pRow.narration);
                   if (Array.isArray(cloudList)) {
                     cloudList.filter(o => o && !isOfficerTombstoned(o) && isOfficerUnderManager(o, myDisplayName)).forEach(o => {
-                      const cName = String(o.name || '').toUpperCase().trim();
+                      const cName = _normSpaceUpper(o.name);
                       if (cName) {
                         const prev = myCallersMap.get(cName);
                         if (!prev) {
@@ -12909,7 +13096,7 @@ const CANONICAL_CALLER_DIRECTORY = {
                           if (getOfficerFreshnessTs(o) > getOfficerFreshnessTs(prev)) {
                             myCallersMap.set(cName, Object.assign({}, prev, o, { name: cName, manager: o.manager || myDisplayName }));
                           } else {
-                            myCallersMap.set(cName, Object.assign({}, o, prev));
+                            myCallersMap.set(cName, Object.assign({}, o, prev, { name: cName, manager: prev.manager || o.manager || myDisplayName }));
                           }
                         }
                       }
@@ -12986,9 +13173,16 @@ const CANONICAL_CALLER_DIRECTORY = {
                 mList.forEach(o => {
                   if (o && o.name && !isOfficerTombstoned(o)) {
                     const uKey = normOffKey(o);
+                    const cName = _normSpaceUpper(o.name);
+                    const normO = Object.assign({}, o, { name: cName });
                     if (!seenKeys.has(uKey)) {
                       seenKeys.add(uKey);
-                      cleanList.push(o);
+                      cleanList.push(normO);
+                    } else {
+                      const exIdx = cleanList.findIndex(x => normOffKey(x) === uKey);
+                      if (exIdx >= 0 && getOfficerFreshnessTs(normO) > getOfficerFreshnessTs(cleanList[exIdx])) {
+                        cleanList[exIdx] = Object.assign({}, cleanList[exIdx], normO, { name: cName });
+                      }
                     }
                   }
                 });
@@ -13024,17 +13218,19 @@ const CANONICAL_CALLER_DIRECTORY = {
                       pList.forEach(po => {
                         if (!po || !po.name || isOfficerTombstoned(po)) return;
                         const poKey = normOffKey(po);
+                        const cName = _normSpaceUpper(po.name);
+                        const normPo = Object.assign({}, po, { name: cName });
                         const exIdx = cleanList.findIndex(x => normOffKey(x) === poKey);
                         if (exIdx >= 0) {
                           const ex = cleanList[exIdx];
-                          const poTs = getOfficerFreshnessTs(po);
+                          const poTs = getOfficerFreshnessTs(normPo);
                           const exTs = getOfficerFreshnessTs(ex);
                           if (poTs > exTs) {
-                            cleanList[exIdx] = Object.assign({}, ex, po);
+                            cleanList[exIdx] = Object.assign({}, ex, normPo, { name: cName });
                           }
                         } else if (!seenKeys.has(poKey)) {
                           seenKeys.add(poKey);
-                          cleanList.push(po);
+                          cleanList.push(normPo);
                         }
                       });
                     }
@@ -13165,22 +13361,38 @@ const CANONICAL_CALLER_DIRECTORY = {
       const { isAdm, myMgrName, cloudRef, localKey } = getLeaderboardStorageKeys();
       const activeMgrDisplay = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
 
-      // Pull latest cloud targets & caller pins BEFORE applying locks so unrelated saves never overwrite another user's newer target edit
+      // Pull latest cloud tombstones FIRST, then targets & caller pins BEFORE applying locks so stale local state never drops or overwrites another user's changes
       if (supabaseClient) {
-        if (typeof syncAddedCallerPinsWithCloud === 'function') {
-          try { await syncAddedCallerPinsWithCloud(false); } catch(e) {}
+        if (typeof syncDeletedTombstonesWithCloud === 'function') {
+          try { await syncDeletedTombstonesWithCloud(); } catch(e) {}
         }
-        if (typeof syncTargetRegistryWithCloud === 'function') {
-          try { await syncTargetRegistryWithCloud(false); } catch(e) {}
-        }
+        await Promise.all([
+          typeof syncAddedCallerPinsWithCloud === 'function' ? syncAddedCallerPinsWithCloud(false).catch(() => {}) : Promise.resolve(),
+          typeof syncTargetRegistryWithCloud === 'function' ? syncTargetRegistryWithCloud(false).catch(() => {}) : Promise.resolve()
+        ]);
       }
 
-      // Prune tombstoned callers and ensure manager teams
+      // Prune tombstoned callers, deduplicate whitespace variants, and ensure manager teams
       // Hard-lock caller durability: restore pinned callers within current scope before cloud write
       if (typeof restorePinnedNewCallers === 'function') {
         restorePinnedNewCallers(leaderboardOfficers, isAdm ? '' : activeMgrDisplay);
       }
-      leaderboardOfficers = (leaderboardOfficers || []).filter(o => o && o.name && !isOfficerTombstoned(o));
+      const _dedupLbMap = new Map();
+      (leaderboardOfficers || []).forEach(o => {
+        if (!o || !o.name || isOfficerTombstoned(o)) return;
+        const resolvedMgr = o.manager || (!isAdm ? activeMgrDisplay : '');
+        if (!isAdm && activeMgrDisplay && resolvedMgr && !isOfficerUnderManager({ manager: resolvedMgr }, activeMgrDisplay)) return;
+        const cName = _normSpaceUpper(o.name);
+        const cMgr = _normSpaceUpper(resolvedMgr);
+        if (!cName) return;
+        const dk = `${cMgr}_${cName}`;
+        const normO = Object.assign({}, o, { name: cName, manager: resolvedMgr });
+        const prev = _dedupLbMap.get(dk);
+        if (!prev || getOfficerFreshnessTs(normO) >= getOfficerFreshnessTs(prev)) {
+          _dedupLbMap.set(dk, normO);
+        }
+      });
+      leaderboardOfficers = Array.from(_dedupLbMap.values());
       if (typeof ensureManagersInTeams === 'function') {
         ensureManagersInTeams(leaderboardOfficers, isAdm ? '' : activeMgrDisplay);
       }
@@ -13313,9 +13525,21 @@ const CANONICAL_CALLER_DIRECTORY = {
                 try { masterList = JSON.parse(mData[0].narration) || []; } catch(e) {}
               }
               if (!Array.isArray(masterList)) masterList = [];
-              const otherCallers = masterList.filter(o => !isOfficerUnderManager(o, activeMgrDisplay));
+              const otherCallers = masterList.filter(o => o && o.name && !isOfficerUnderManager(o, activeMgrDisplay) && !isOfficerTombstoned(o));
               const myOwnedCallers = leaderboardOfficers.filter(o => o && !isOfficerTombstoned(o) && isOfficerUnderManager(o, activeMgrDisplay));
-              const updatedMaster = [...otherCallers, ...myOwnedCallers];
+              const _masterDedup = new Map();
+              [...otherCallers, ...myOwnedCallers].forEach(o => {
+                const cName = _normSpaceUpper(o.name);
+                const cMgr = _normSpaceUpper(o.manager);
+                if (!cName) return;
+                const mk = `${cMgr}_${cName}`;
+                const normO = Object.assign({}, o, { name: cName });
+                const prev = _masterDedup.get(mk);
+                if (!prev || getOfficerFreshnessTs(normO) >= getOfficerFreshnessTs(prev)) {
+                  _masterDedup.set(mk, normO);
+                }
+              });
+              const updatedMaster = Array.from(_masterDedup.values());
               if (typeof applyLockedTargets === 'function') {
                 applyLockedTargets(updatedMaster);
               }
@@ -21531,7 +21755,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!item) return;
       if (!confirm(`Are you sure you want to delete payment of ₹${item.amount} for '${item.cust_name}'?`)) return;
 
-      deletedPaidRecordIds.add(String(editIdStr));
+      markPaidTombstoneAdded(String(editIdStr));
       if (typeof unpinPaidCase === 'function') unpinPaidCase(editIdStr);
       await saveDeletedTombstonesToCloud();
 
@@ -24746,7 +24970,7 @@ var misExpandedManagers = new Set();
         showToast('This caller changed while the form was open. Close the form and open it again.', 'error');
         return;
       }
-      const name = normalizeCreditTraingleName(document.getElementById('officer-input-name').value.trim().toUpperCase());
+      const name = normalizeCreditTraingleName(document.getElementById('officer-input-name').value.replace(/\s+/g, ' ').trim().toUpperCase());
       const empCode = document.getElementById('officer-input-emp-code') ? document.getElementById('officer-input-emp-code').value.trim().toUpperCase() : '';
       const joiningDate = document.getElementById('officer-input-joining-date') ? document.getElementById('officer-input-joining-date').value.trim() : '';
       const statusVal = document.getElementById('officer-input-status') ? document.getElementById('officer-input-status').value : 'ACTIVE';
@@ -24838,196 +25062,225 @@ var misExpandedManagers = new Set();
         }
       }
 
-      const keepOff = (saveIdx >= 0 && saveIdx < leaderboardOfficers.length) ? leaderboardOfficers[saveIdx] : null;
-      const openingMtd = Math.max(0, parseFloat(document.getElementById('officer-input-aoy').value) || 0);
-      const openingToday = parseFloat(document.getElementById('officer-input-today').value) || 0;
-      let newCallerObj = null;
-      const baseAoy = currentRole === 'ADMIN'
-        ? (reactivatedExisting && keepOff && !(parseFloat(document.getElementById('officer-input-aoy').value) > 0) ? (Number(keepOff.baseline_aoy) || 0) : (parseFloat(document.getElementById('officer-input-aoy').value) || 0))
-        : (Number(keepOff && keepOff.baseline_aoy) || 0);
-      const baseToday = currentRole === 'ADMIN'
-        ? (reactivatedExisting && keepOff && !(parseFloat(document.getElementById('officer-input-today').value) > 0) ? (Number(keepOff.baseline_today) || 0) : (parseFloat(document.getElementById('officer-input-today').value) || 0))
-        : (Number(keepOff && keepOff.baseline_today) || 0);
-      const proj = parseFloat(document.getElementById('officer-input-proj').value) || 0;
+      const saveBtn = document.querySelector('#officer-modal button[onclick*="saveOfficerModal"]');
+      if (saveBtn && saveBtn.disabled) return;
+      const prevSaveBtnText = saveBtn ? saveBtn.textContent : 'Save Officer';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+      }
 
-      const isAdminActor = (currentRole === 'ADMIN');
-      const isManagerActor = (currentRole === 'MANAGER');
-      const actorLabel = isAdminActor ? 'ADMIN' : (currentRole === 'BACKEND' ? 'BACKEND' : (chosenMgr || (currentUser ? currentUser.name : currentRole)));
-      const nowTs = Date.now();
+      try {
+        const keepOff = (saveIdx >= 0 && saveIdx < leaderboardOfficers.length) ? leaderboardOfficers[saveIdx] : null;
+        const openingMtd = Math.max(0, parseFloat(document.getElementById('officer-input-aoy').value) || 0);
+        const openingToday = parseFloat(document.getElementById('officer-input-today').value) || 0;
+        let newCallerObj = null;
+        const baseAoy = currentRole === 'ADMIN'
+          ? (reactivatedExisting && keepOff && !(parseFloat(document.getElementById('officer-input-aoy').value) > 0) ? (Number(keepOff.baseline_aoy) || 0) : (parseFloat(document.getElementById('officer-input-aoy').value) || 0))
+          : (Number(keepOff && keepOff.baseline_aoy) || 0);
+        const baseToday = currentRole === 'ADMIN'
+          ? (reactivatedExisting && keepOff && !(parseFloat(document.getElementById('officer-input-today').value) > 0) ? (Number(keepOff.baseline_today) || 0) : (parseFloat(document.getElementById('officer-input-today').value) || 0))
+          : (Number(keepOff && keepOff.baseline_today) || 0);
+        const proj = parseFloat(document.getElementById('officer-input-proj').value) || 0;
 
-      // Clear any matching tombstone locally BEFORE creating/pinning so mergePinArrays never drops re-added callers
-      const clearedTombstone = await clearCallerTombstone(name, chosenMgr || (keepOff && keepOff.manager) || '', { pushCloud: false });
-      try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+        const isAdminActor = (currentRole === 'ADMIN');
+        const isManagerActor = (currentRole === 'MANAGER');
+        const actorLabel = isAdminActor ? 'ADMIN' : (currentRole === 'BACKEND' ? 'BACKEND' : (chosenMgr || (currentUser ? currentUser.name : currentRole)));
+        const nowTs = Date.now();
 
-      if (saveIdx >= 0 && saveIdx < leaderboardOfficers.length) {
-        const rec = leaderboardOfficers[saveIdx];
-        const prevName = rec.name || '';
-        const prevMgr = rec.manager || '';
-        if (isAdminActor || currentRole === 'BACKEND') {
-          rec._adminLocked = true;
-          rec._authoritativeLocked = true;
-          rec._updatedBy = actorLabel;
-          rec._adminUpdatedAt = nowTs;
-        } else if (isManagerActor) {
-          rec._managerLocked = true;
-          rec._authoritativeLocked = true;
-          rec._updatedBy = actorLabel;
-          rec._managerUpdatedAt = nowTs;
-        }
-        rec.name = name;
-        if (empCode || !reactivatedExisting) rec.emp_code = empCode;
-        if (joiningDate || !reactivatedExisting) {
-          rec.joining_date = joiningDate ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(joiningDate) : joiningDate) : '';
-        }
-        rec.status = statusVal;
-        rec.inactive = isExitedStatus;
-        if (isExitedStatus) {
-          rec.exit_date = exitDateVal ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(exitDateVal) : exitDateVal) : '';
-          rec.exit_reason = exitReasonVal;
-          rec.inactive_since = formatHrDateDisplay(exitDateVal) || getTodayFormattedStr();
+        // Clear any matching tombstone locally BEFORE creating/pinning so mergePinArrays never drops re-added callers
+        const clearedTombstone = await clearCallerTombstone(name, chosenMgr || (keepOff && keepOff.manager) || '', { pushCloud: false });
+        try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+
+        let pendingSuccessMsg = '';
+        if (saveIdx >= 0 && saveIdx < leaderboardOfficers.length) {
+          const rec = leaderboardOfficers[saveIdx];
+          const prevName = rec.name || '';
+          const prevMgr = rec.manager || '';
+          if (isAdminActor || currentRole === 'BACKEND') {
+            rec._adminLocked = true;
+            rec._authoritativeLocked = true;
+            rec._updatedBy = actorLabel;
+            rec._adminUpdatedAt = nowTs;
+          } else if (isManagerActor) {
+            rec._managerLocked = true;
+            rec._authoritativeLocked = true;
+            rec._updatedBy = actorLabel;
+            rec._managerUpdatedAt = nowTs;
+          }
+          rec.name = name;
+          if (empCode || !reactivatedExisting) rec.emp_code = empCode;
+          if (joiningDate || !reactivatedExisting) {
+            rec.joining_date = joiningDate ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(joiningDate) : joiningDate) : '';
+          }
+          rec.status = statusVal;
+          rec.inactive = isExitedStatus;
+          if (isExitedStatus) {
+            rec.exit_date = exitDateVal ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(exitDateVal) : exitDateVal) : '';
+            rec.exit_reason = exitReasonVal;
+            rec.inactive_since = formatHrDateDisplay(exitDateVal) || getTodayFormattedStr();
+          } else {
+            delete rec.exit_date;
+            delete rec.exit_reason;
+            delete rec.inactive_since;
+          }
+          rec.target = target;
+          if (typeof recordCallerTargetEdit === 'function') {
+            recordCallerTargetEdit(name, chosenMgr || rec.manager, target, actorLabel, rec, { pushCloud: false });
+          }
+          rec.baseline_aoy = baseAoy;
+          rec.aoy = baseAoy;
+          rec.baseline_today = baseToday;
+          rec.today = baseToday;
+          rec.projection = proj;
+          if (chosenMgr) rec.manager = chosenMgr;
+          await updateEditedCallerPin(prevName, prevMgr, rec, { pushCloud: false });
+          if (reactivatedExisting) { newCallerObj = rec; pinNewlyAddedCaller(rec, { pushCloud: false }); }
+          pendingSuccessMsg = reactivatedExisting ? `Re-activated caller ${name}` : (isExitedStatus ? `${name} marked as ${statusVal}` : `Updated caller ${name}`);
         } else {
-          delete rec.exit_date;
-          delete rec.exit_reason;
-          delete rec.inactive_since;
+          const createdObj = {
+            name: name,
+            aliases: name,
+            emp_code: empCode,
+            joining_date: joiningDate ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(joiningDate) : joiningDate) : '',
+            status: statusVal,
+            inactive: isExitedStatus,
+            target: target,
+            baseline_aoy: baseAoy,
+            aoy: baseAoy,
+            baseline_today: baseToday,
+            today: baseToday,
+            projection: proj,
+            total: baseAoy + baseToday,
+            balance: target - (baseAoy + baseToday),
+            achieved: target > 0 ? Math.round(((baseAoy + baseToday) / target) * 100) : 0,
+            rank: isExitedStatus ? 0 : (leaderboardOfficers.length + 1),
+            manager: chosenMgr || (currentUser ? currentUser.name : (currentManager || '')),
+            _adminLocked: isAdminActor || currentRole === 'BACKEND',
+            _managerLocked: isManagerActor,
+            _authoritativeLocked: true,
+            _updatedBy: actorLabel,
+            _adminUpdatedAt: (isAdminActor || currentRole === 'BACKEND') ? nowTs : 0,
+            _managerUpdatedAt: isManagerActor ? nowTs : 0
+          };
+          if (isExitedStatus) {
+            createdObj.exit_date = exitDateVal ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(exitDateVal) : exitDateVal) : '';
+            createdObj.exit_reason = exitReasonVal;
+            createdObj.inactive_since = formatHrDateDisplay(exitDateVal) || getTodayFormattedStr();
+          }
+          leaderboardOfficers.push(createdObj);
+          newCallerObj = createdObj;
+          pinNewlyAddedCaller(createdObj, { pushCloud: false });
+          if (typeof recordCallerTargetEdit === 'function') {
+            recordCallerTargetEdit(name, chosenMgr || createdObj.manager, target, actorLabel, createdObj, { pushCloud: false });
+          }
+          pendingSuccessMsg = `Added new caller ${name}`;
         }
-        rec.target = target;
-        if (typeof recordCallerTargetEdit === 'function') {
-          recordCallerTargetEdit(name, chosenMgr || rec.manager, target, actorLabel, rec, { pushCloud: false });
-        }
-        rec.baseline_aoy = baseAoy;
-        rec.aoy = baseAoy;
-        rec.baseline_today = baseToday;
-        rec.today = baseToday;
-        rec.projection = proj;
-        if (chosenMgr) rec.manager = chosenMgr;
-        await updateEditedCallerPin(prevName, prevMgr, rec, { pushCloud: false });
-        if (reactivatedExisting) { newCallerObj = rec; pinNewlyAddedCaller(rec, { pushCloud: false }); }
-        showToast(reactivatedExisting ? `Re-activated caller ${name}` : (isExitedStatus ? `${name} marked as ${statusVal}` : `Updated caller ${name}`), 'success');
-      } else {
-        const createdObj = {
-          name: name,
-          aliases: name,
-          emp_code: empCode,
-          joining_date: joiningDate ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(joiningDate) : joiningDate) : '',
-          status: statusVal,
-          inactive: isExitedStatus,
-          target: target,
-          baseline_aoy: baseAoy,
-          aoy: baseAoy,
-          baseline_today: baseToday,
-          today: baseToday,
-          projection: proj,
-          total: baseAoy + baseToday,
-          balance: target - (baseAoy + baseToday),
-          achieved: target > 0 ? Math.round(((baseAoy + baseToday) / target) * 100) : 0,
-          rank: isExitedStatus ? 0 : (leaderboardOfficers.length + 1),
-          manager: chosenMgr || (currentUser ? currentUser.name : (currentManager || '')),
-          _adminLocked: isAdminActor || currentRole === 'BACKEND',
-          _managerLocked: isManagerActor,
-          _authoritativeLocked: true,
-          _updatedBy: actorLabel,
-          _adminUpdatedAt: (isAdminActor || currentRole === 'BACKEND') ? nowTs : 0,
-          _managerUpdatedAt: isManagerActor ? nowTs : 0
-        };
-        if (isExitedStatus) {
-          createdObj.exit_date = exitDateVal ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(exitDateVal) : exitDateVal) : '';
-          createdObj.exit_reason = exitReasonVal;
-          createdObj.inactive_since = formatHrDateDisplay(exitDateVal) || getTodayFormattedStr();
-        }
-        leaderboardOfficers.push(createdObj);
-        newCallerObj = createdObj;
-        pinNewlyAddedCaller(createdObj, { pushCloud: false });
-        if (typeof recordCallerTargetEdit === 'function') {
-          recordCallerTargetEdit(name, chosenMgr || createdObj.manager, target, actorLabel, createdObj, { pushCloud: false });
-        }
-        showToast(`Added new caller ${name}`, 'success');
-      }
 
-      // Ensure the added/updated caller's Manager group & filters reveal the caller immediately in Daily MIS
-      if (chosenMgr && typeof misExpandedManagers !== 'undefined') {
-        misExpandedManagers.add(chosenMgr);
-      }
-      const misFiltSel = document.getElementById('mis-filter-manager');
-      if (misFiltSel && misFiltSel.value && misFiltSel.value !== 'all' && misFiltSel.value !== 'All Managers') {
-        if (chosenMgr && !isOfficerUnderManager({ manager: chosenMgr }, misFiltSel.value)) {
-          const matchOpt = Array.from(misFiltSel.options || []).find(opt => opt.value.toUpperCase().trim() === chosenMgr);
-          misFiltSel.value = matchOpt ? matchOpt.value : 'all';
+        // Ensure the added/updated caller's Manager group & filters reveal the caller immediately in Daily MIS
+        if (chosenMgr && typeof misExpandedManagers !== 'undefined') {
+          misExpandedManagers.add(chosenMgr);
         }
-      }
-      const misStatusSel = document.getElementById('mis-status-filter');
-      if (misStatusSel) {
-        if (!isExitedStatus && misStatusSel.value === 'EXITED') misStatusSel.value = 'ACTIVE';
-        else if (isExitedStatus && misStatusSel.value === 'ACTIVE') misStatusSel.value = 'ALL';
-      }
-      const misSearchEl = document.getElementById('mis-filter-search');
-      if (misSearchEl && misSearchEl.value.trim() && !name.toLowerCase().includes(misSearchEl.value.toLowerCase().trim())) {
-        misSearchEl.value = '';
-      }
-
-      closeOfficerModal();
-      window.__lastLocalTargetEditTime = Date.now();
-      const { localKey: sLocalKey } = getLeaderboardStorageKeys();
-      const sMk = getManagerStorageKey(chosenMgr);
-      try {
-        let mgrList = JSON.parse(localStorage.getItem('shaha_leaderboard_mis_v2_' + sMk)) || [];
-        if (!Array.isArray(mgrList)) mgrList = [];
-        const offObj = leaderboardOfficers.find(o => (o.name || '').toUpperCase().trim() === name && (!chosenMgr || isOfficerUnderManager(o, chosenMgr))) || leaderboardOfficers.find(o => (o.name || '').toUpperCase().trim() === name);
-        if (offObj) {
-          const mIdx = mgrList.findIndex(o => (o.name || '').toUpperCase().trim() === name);
-          if (mIdx >= 0) mgrList[mIdx] = offObj; else mgrList.push(offObj);
-          localStorage.setItem('shaha_leaderboard_mis_v2_' + sMk, JSON.stringify(mgrList));
+        const misFiltSel = document.getElementById('mis-filter-manager');
+        if (misFiltSel && misFiltSel.value && misFiltSel.value !== 'all' && misFiltSel.value !== 'All Managers') {
+          if (chosenMgr && !isOfficerUnderManager({ manager: chosenMgr }, misFiltSel.value)) {
+            const matchOpt = Array.from(misFiltSel.options || []).find(opt => opt.value.toUpperCase().trim() === chosenMgr);
+            misFiltSel.value = matchOpt ? matchOpt.value : 'all';
+          }
         }
-      } catch(e) {}
+        const misStatusSel = document.getElementById('mis-status-filter');
+        if (misStatusSel) {
+          if (!isExitedStatus && misStatusSel.value === 'EXITED') misStatusSel.value = 'ACTIVE';
+          else if (isExitedStatus && misStatusSel.value === 'ACTIVE') misStatusSel.value = 'ALL';
+        }
+        const misSearchEl = document.getElementById('mis-filter-search');
+        if (misSearchEl && misSearchEl.value.trim() && !name.toLowerCase().includes(misSearchEl.value.toLowerCase().trim())) {
+          misSearchEl.value = '';
+        }
 
-      if (currentRole === 'MANAGER') {
+        window.__lastLocalTargetEditTime = Date.now();
+        const { localKey: sLocalKey } = getLeaderboardStorageKeys();
+        const sMk = getManagerStorageKey(chosenMgr);
         try {
-          const mStr = localStorage.getItem('shaha_leaderboard_mis_v2');
-          let mList = mStr ? JSON.parse(mStr) : [];
-          if (!Array.isArray(mList)) mList = [];
-          const activeMgrDisplay = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
-          mList = mList.filter(o => !isOfficerUnderManager(o, activeMgrDisplay));
-          mList.push(...leaderboardOfficers);
-          localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(mList));
+          let mgrList = JSON.parse(localStorage.getItem('shaha_leaderboard_mis_v2_' + sMk)) || [];
+          if (!Array.isArray(mgrList)) mgrList = [];
+          const offObj = leaderboardOfficers.find(o => _normSpaceUpper(o.name) === name && (!chosenMgr || isOfficerUnderManager(o, chosenMgr))) || leaderboardOfficers.find(o => _normSpaceUpper(o.name) === name);
+          if (offObj) {
+            const mIdx = mgrList.findIndex(o => _normSpaceUpper(o.name) === name);
+            if (mIdx >= 0) mgrList[mIdx] = offObj; else mgrList.push(offObj);
+            localStorage.setItem('shaha_leaderboard_mis_v2_' + sMk, JSON.stringify(mgrList));
+          }
         } catch(e) {}
-      } else {
-        localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(leaderboardOfficers));
-      }
-      lastKnownServerTime = Date.now() + 15000;
 
-      // Immediate comprehensive multi-view update (syncs new/edited caller to Daily MIS, Paid Data & dropdowns instantly)
-      calculateLeaderboard();
-      renderLeaderboardMIS();
-      populateOfficerDropdowns(chosenMgr);
-      updatePaidOfficerFilterDropdown();
-      if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
-      if (typeof renderCallerTargetsTab === 'function') renderCallerTargetsTab();
-      syncLiveCollectionFromPaidFile(false);
-      updateTopKpis();
-      if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
-      if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-      if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
-      if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
-      if (typeof renderTeamProgressTab === 'function') renderTeamProgressTab();
-      if (typeof renderDailyChart === 'function') renderDailyChart();
-      if (typeof renderRolePanels === 'function') renderRolePanels();
-      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
-
-      try {
-        if (typeof syncDeletedTombstonesWithCloud === 'function') await syncDeletedTombstonesWithCloud();
-        const clearedAfterSync = await clearCallerTombstone(name, chosenMgr || (keepOff && keepOff.manager) || '', { pushCloud: false });
-        if ((clearedTombstone || clearedAfterSync) && typeof saveDeletedTombstonesToCloud === 'function') {
-          await saveDeletedTombstonesToCloud();
+        if (currentRole === 'MANAGER') {
+          try {
+            const mStr = localStorage.getItem('shaha_leaderboard_mis_v2');
+            let mList = mStr ? JSON.parse(mStr) : [];
+            if (!Array.isArray(mList)) mList = [];
+            const activeMgrDisplay = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
+            mList = mList.filter(o => !isOfficerUnderManager(o, activeMgrDisplay));
+            mList.push(...leaderboardOfficers);
+            localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(mList));
+          } catch(e) {}
+        } else {
+          localStorage.setItem('shaha_leaderboard_mis_v2', JSON.stringify(leaderboardOfficers));
         }
-      } catch(e) {}
-      await saveLeaderboardToCloud(true);
-      if (typeof syncTargetRegistryWithCloud === 'function') await syncTargetRegistryWithCloud(true);
-      if (typeof syncAddedCallerPinsWithCloud === 'function') await syncAddedCallerPinsWithCloud(true);
-      if (typeof notifyOtherSystemsLocal === 'function') {
-        notifyOtherSystemsLocal('SYS_LEADERBOARD_MIS');
-        notifyOtherSystemsLocal('SYS_OFFICER_TARGET_REGISTRY');
-        notifyOtherSystemsLocal('SYS_ADDED_CALLERS_PIN');
+        lastKnownServerTime = Date.now() + 30000;
+
+        // Immediate comprehensive multi-view update (syncs new/edited caller to Daily MIS, Paid Data & dropdowns instantly)
+        calculateLeaderboard();
+        renderLeaderboardMIS();
+        populateOfficerDropdowns(chosenMgr);
+        updatePaidOfficerFilterDropdown();
+        if (typeof renderPaidFileTable === 'function') renderPaidFileTable();
+        if (typeof renderCallerTargetsTab === 'function') renderCallerTargetsTab();
+        syncLiveCollectionFromPaidFile(false);
+        updateTopKpis();
+        if (typeof renderTodayCollectionTab === 'function') renderTodayCollectionTab();
+        if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
+        if (typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
+        if (typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
+        if (typeof renderTeamProgressTab === 'function') renderTeamProgressTab();
+        if (typeof renderDailyChart === 'function') renderDailyChart();
+        if (typeof renderRolePanels === 'function') renderRolePanels();
+        if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+
+        if (supabaseClient) showToast(`Saving ${name} to cloud...`, 'info');
+        let cloudSaveErr = false;
+        try {
+          const clearedAfterSync = await clearCallerTombstone(name, chosenMgr || (keepOff && keepOff.manager) || '', { pushCloud: false });
+          if ((clearedTombstone || clearedAfterSync || _pendingTombDelOff.size > 0) && typeof saveDeletedTombstonesToCloud === 'function') {
+            await saveDeletedTombstonesToCloud();
+          }
+          if (supabaseClient) {
+            await Promise.all([
+              typeof syncAddedCallerPinsWithCloud === 'function' ? syncAddedCallerPinsWithCloud(true).catch(() => { cloudSaveErr = true; }) : Promise.resolve(),
+              typeof syncTargetRegistryWithCloud === 'function' ? syncTargetRegistryWithCloud(true).catch(() => { cloudSaveErr = true; }) : Promise.resolve()
+            ]);
+          }
+          await saveLeaderboardToCloud(false);
+          if (typeof notifyOtherSystemsLocal === 'function') {
+            notifyOtherSystemsLocal('SYS_LEADERBOARD_MIS');
+            notifyOtherSystemsLocal('SYS_OFFICER_TARGET_REGISTRY');
+            notifyOtherSystemsLocal('SYS_ADDED_CALLERS_PIN');
+          }
+          if (currentRole !== 'ADMIN' && newCallerObj) await recordNewCallerOpening(newCallerObj, openingMtd, openingToday);
+        } catch(e) {
+          cloudSaveErr = true;
+        }
+        lastKnownServerTime = Date.now() + 15000;
+        closeOfficerModal();
+        if (supabaseClient && !cloudSaveErr) {
+          showToast(`${pendingSuccessMsg} (Synced to Cloud)`, 'success');
+        } else {
+          showToast(`${pendingSuccessMsg} (Saved locally)`, supabaseClient ? 'info' : 'success');
+        }
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = prevSaveBtnText;
+        }
       }
-      if (currentRole !== 'ADMIN' && newCallerObj) await recordNewCallerOpening(newCallerObj, openingMtd, openingToday);
     }
 
     // Both Managers and Admin can mark a caller as Left/Resigned or Re-activate directly.
@@ -25073,29 +25326,32 @@ var misExpandedManagers = new Set();
     }
 
     async function executePermanentDeleteOfficer(callerName, mgrName) {
-      callerName = String(callerName || '').trim().toUpperCase();
-      mgrName = String(mgrName || '').trim().toUpperCase();
+      callerName = _normSpaceUpper(callerName);
+      mgrName = _normSpaceUpper(mgrName);
       if (!callerName) return;
 
       // 1. Permanent Tombstone (Scoped to this caller's manager)
       const canonicalKey = mgrName ? `${mgrName}_${callerName}` : callerName;
-      deletedOfficerKeys.add(canonicalKey);
+      markOfficerTombstoneAdded(canonicalKey);
       if (!mgrName) {
-        deletedOfficerKeys.add(callerName);
+        markOfficerTombstoneAdded(callerName);
         for (const k of Array.from(deletedOfficerKeys)) {
-          if (k.endsWith('_' + callerName)) deletedOfficerKeys.add(k);
+          if (k.endsWith('_' + callerName)) markOfficerTombstoneAdded(k);
         }
       }
       localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
       await saveDeletedTombstonesToCloud();
 
-      // 2. Unpin from local & cloud added caller pins
+      // 2. Unpin from local & cloud added caller pins (pull latest cloud pins first so concurrent manager adds are never lost)
       try {
+        if (supabaseClient && typeof syncAddedCallerPinsWithCloud === 'function') {
+          try { await syncAddedCallerPinsWithCloud(false); } catch(_) {}
+        }
         const localPins = typeof readLocalAddedCallerPins === 'function' ? readLocalAddedCallerPins() : [];
         const nextPins = localPins.filter(p => {
-          const pName = String((p && p.name) || '').toUpperCase().trim();
-          const pMgr = String((p && p.manager) || '').toUpperCase().trim();
-          return !(pName === callerName && (!pMgr || !mgrName || pMgr === mgrName));
+          const pName = _normSpaceUpper(p && p.name);
+          const pMgr = _normSpaceUpper(p && p.manager);
+          return !(pName === callerName && (!pMgr || !mgrName || pMgr === mgrName || isOfficerUnderManager({ manager: pMgr }, mgrName)));
         });
         localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(nextPins));
         if (supabaseClient) {
@@ -26644,9 +26900,9 @@ var misExpandedManagers = new Set();
                         isOfficerUnderManager(off, userKey) ||
                         isUserDeleted(off.manager);
         if (isUnder) {
-          const k1 = `${(off.manager || '').toUpperCase().trim()}_${(off.name || '').toUpperCase().trim()}`;
-          deletedOfficerKeys.add(k1);
-          if (off.name) purgedCallers.add(off.name.toUpperCase().trim());
+          const k1 = `${_normSpaceUpper(off.manager)}_${_normSpaceUpper(off.name)}`;
+          markOfficerTombstoneAdded(k1);
+          if (off.name) purgedCallers.add(_normSpaceUpper(off.name));
           return false; // Remove caller!
         }
         return true;
@@ -26658,10 +26914,10 @@ var misExpandedManagers = new Set();
                            isRecordOwnedByManager(rec, mgrUsername) || 
                            isRecordOwnedByManager(rec, userKey) ||
                            isUserDeleted(rec.manager);
-        const callerName = (rec.caller_name || '').toUpperCase().trim();
+        const callerName = _normSpaceUpper(rec.caller_name);
         const isCallerPurged = purgedCallers.has(callerName);
         if (isRecUnder || isCallerPurged) {
-          if (rec.id) deletedPaidRecordIds.add(String(rec.id));
+          if (rec.id) markPaidTombstoneAdded(String(rec.id));
           return false; // Remove paid case!
         }
         return true;
