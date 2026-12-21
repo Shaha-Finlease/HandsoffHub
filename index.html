@@ -5314,6 +5314,164 @@
     const _pendingTombDelOff = new Set();
     const _pendingTombAddPaid = new Set();
     const _pendingTombDelPaid = new Set();
+    let _tombMeta = { cleared: {}, deleted: {} };
+    try {
+      const _tmSaved = localStorage.getItem('shaha_caller_tombstone_events_v1');
+      if (_tmSaved) {
+        const _pTm = JSON.parse(_tmSaved);
+        if (_pTm && typeof _pTm === 'object') {
+          _tombMeta = {
+            cleared: (_pTm.cleared && typeof _pTm.cleared === 'object') ? _pTm.cleared : {},
+            deleted: (_pTm.deleted && typeof _pTm.deleted === 'object') ? _pTm.deleted : {}
+          };
+        }
+      }
+    } catch (_) {}
+
+    function _saveLocalTombMeta() {
+      try {
+        localStorage.setItem('shaha_caller_tombstone_events_v1', JSON.stringify(_tombMeta));
+      } catch (_) {}
+    }
+
+    function _mergeTombMetaObj(remoteMeta) {
+      if (!remoteMeta || typeof remoteMeta !== 'object') return;
+      ['cleared', 'deleted'].forEach(bucket => {
+        const src = remoteMeta[bucket];
+        if (!src || typeof src !== 'object') return;
+        if (!_tombMeta[bucket]) _tombMeta[bucket] = {};
+        for (const rawK in src) {
+          const nk = _normalizeTombKeyStr(rawK);
+          const ts = Number(src[rawK]) || 0;
+          if (!nk || ts <= 0) continue;
+          if (!(_tombMeta[bucket][nk] > ts)) {
+            _tombMeta[bucket][nk] = ts;
+          }
+        }
+      });
+      _saveLocalTombMeta();
+    }
+
+    function _buildCallerTombVariants(callerName, mgrName = '') {
+      const upperName = _normSpaceUpper(callerName);
+      if (!upperName) return [];
+      const upperNoDot = _normNoDotUpper(upperName);
+      const canonMgr = (typeof canonicalizeManagerTargetName === 'function' && mgrName)
+        ? canonicalizeManagerTargetName(mgrName)
+        : _normSpaceUpper(mgrName);
+      const mgrVariants = new Set([_normSpaceUpper(mgrName), _normSpaceUpper(canonMgr)].filter(Boolean));
+      if (typeof USER_CREDENTIALS !== 'undefined' && typeof resolveManagerUserKey === 'function') {
+        const rk = resolveManagerUserKey(canonMgr || mgrName);
+        if (rk && USER_CREDENTIALS[rk] && Array.isArray(USER_CREDENTIALS[rk].renamedFrom)) {
+          USER_CREDENTIALS[rk].renamedFrom.forEach(a => {
+            const up = _normSpaceUpper(a);
+            if (up) mgrVariants.add(up);
+          });
+        }
+      }
+      const out = new Set([upperName]);
+      if (upperNoDot) out.add(upperNoDot);
+      mgrVariants.forEach(mv => {
+        out.add(`${mv}_${upperName}`);
+        if (upperNoDot) out.add(`${mv}_${upperNoDot}`);
+      });
+      return Array.from(out);
+    }
+
+    function _recordTombMetaEvent(bucket, tokens, ts = Date.now()) {
+      if (!_tombMeta[bucket]) _tombMeta[bucket] = {};
+      const other = bucket === 'cleared' ? 'deleted' : 'cleared';
+      (tokens || []).forEach(tok => {
+        const nt = _normalizeTombKeyStr(tok);
+        if (!nt) return;
+        _tombMeta[bucket][nt] = Math.max(Number(_tombMeta[bucket][nt]) || 0, ts);
+        if (_tombMeta[other] && _tombMeta[other][nt] && _tombMeta[other][nt] <= ts) {
+          delete _tombMeta[other][nt];
+        }
+      });
+      _saveLocalTombMeta();
+    }
+
+    function _getTombEventMaxTs(bucket, keyStr) {
+      const ku = _normalizeTombKeyStr(keyStr);
+      if (!ku) return 0;
+      const map = (_tombMeta && _tombMeta[bucket]) || {};
+      let maxTs = Number(map[ku]) || 0;
+      const kuNoDot = _normNoDotUpper(ku);
+      if (kuNoDot && (Number(map[kuNoDot]) || 0) > maxTs) maxTs = Number(map[kuNoDot]);
+      const idxU = ku.indexOf('_');
+      const kMgr = idxU >= 0 ? ku.slice(0, idxU) : '';
+      const kSuffix = idxU >= 0 ? ku.slice(idxU + 1) : ku;
+      const kSuffixNoDot = _normNoDotUpper(kSuffix);
+      for (const mk in map) {
+        const ts = Number(map[mk]) || 0;
+        if (ts <= maxTs) continue;
+        const mNorm = _normalizeTombKeyStr(mk);
+        if (!mNorm) continue;
+        const mIdx = mNorm.indexOf('_');
+        const mMgr = mIdx >= 0 ? mNorm.slice(0, mIdx) : '';
+        const mSuffix = mIdx >= 0 ? mNorm.slice(mIdx + 1) : mNorm;
+        const mSuffixNoDot = _normNoDotUpper(mSuffix);
+        if (mSuffix !== kSuffix && (!kSuffixNoDot || mSuffixNoDot !== kSuffixNoDot)) continue;
+        if (!kMgr || !mMgr || kMgr === mMgr ||
+            (typeof isOfficerUnderManager === 'function' && (isOfficerUnderManager({ manager: kMgr }, mMgr) || isOfficerUnderManager({ manager: mMgr }, kMgr)))) {
+          maxTs = ts;
+        }
+      }
+      return maxTs;
+    }
+
+    function _isTombDefeatedByReactivation(keyStr) {
+      const cTs = _getTombEventMaxTs('cleared', keyStr);
+      if (!cTs) return false;
+      const dTs = _getTombEventMaxTs('deleted', keyStr);
+      return cTs >= dTs;
+    }
+
+    async function _pullCallerReactivationsFromCloud() {
+      if (!supabaseClient) return null;
+      try {
+        const { data } = await supabaseClient
+          .from('bank_transactions')
+          .select('id, narration')
+          .eq('ref_no', 'SYS_CALLER_REACTIVATIONS')
+          .order('updated_at', { ascending: false, nullsFirst: false })
+          .order('id', { ascending: false });
+        if (data && data.length > 0) {
+          data.forEach(row => {
+            if (row && row.narration) {
+              try { _mergeTombMetaObj(JSON.parse(row.narration)); } catch (_) {}
+            }
+          });
+          return data;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function _pushCallerReactivationsToCloud(existingRows = null) {
+      if (!supabaseClient) return false;
+      try {
+        const data = existingRows || await _pullCallerReactivationsFromCloud();
+        const payload = JSON.stringify(_tombMeta);
+        if (data && data.length > 0) {
+          const { error } = await supabaseClient
+            .from('bank_transactions')
+            .update({ narration: payload, updated_at: new Date().toISOString() })
+            .eq('id', data[0].id);
+          if (!error && data.length > 1) {
+            await supabaseClient.from('bank_transactions').delete().in('id', data.slice(1).map(d => d.id));
+          }
+          return !error;
+        } else {
+          const { error } = await supabaseClient
+            .from('bank_transactions')
+            .insert([{ bank_name: 'SYSTEM', ref_no: 'SYS_CALLER_REACTIVATIONS', tx_date: '01-01-2026', amount: 0, narration: payload, status: 'SYSTEM' }]);
+          return !error;
+        }
+      } catch (_) {}
+      return false;
+    }
 
     function _normalizeTombKeyStr(k) {
       const s = _normSpaceUpper(k);
@@ -5347,9 +5505,11 @@
       _pendingTombDelOff.delete(norm);
       const idxU = norm.indexOf('_');
       const suffix = idxU >= 0 ? norm.slice(idxU + 1) : norm;
+      const mgr = idxU >= 0 ? norm.slice(0, idxU) : '';
       _pendingTombDelOff.delete(`__SUFFIX__${suffix}`);
       const suffixNoDot = _normNoDotUpper(suffix);
       if (suffixNoDot) _pendingTombDelOff.delete(`__SUFFIX_NODOT__${suffixNoDot}`);
+      _recordTombMetaEvent('deleted', _buildCallerTombVariants(suffix, mgr), Date.now());
       try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
     }
 
@@ -5370,11 +5530,12 @@
       if (o.manager && isUserDeleted(o.manager)) return true;
       const oMgr = _normSpaceUpper(o.manager);
       const k1 = oMgr ? `${oMgr}_${oName}` : oName;
-      if (deletedOfficerKeys.has(k1)) return true;
-      if (!oMgr && deletedOfficerKeys.has(oName)) return true;
+      if (deletedOfficerKeys.has(k1) && !_isTombDefeatedByReactivation(k1)) return true;
+      if (!oMgr && deletedOfficerKeys.has(oName) && !_isTombDefeatedByReactivation(oName)) return true;
       for (const k of deletedOfficerKeys) {
         if (!k) continue;
         const ku = _normalizeTombKeyStr(k);
+        if (_isTombDefeatedByReactivation(ku)) continue;
         if (ku === k1) return true;
         if (!ku.includes('_') && ku === oName) return true;
         if (ku.includes('_') && oMgr) {
@@ -5393,7 +5554,10 @@
       if (!r) return true;
       if (r.id && deletedPaidRecordIds.has(String(r.id))) return true;
       if (r.manager && isUserDeleted(r.manager)) return true;
-      if (r.caller_name && deletedOfficerKeys.has(`${_normSpaceUpper(r.manager)}_${_normSpaceUpper(r.caller_name)}`)) return true;
+      if (r.caller_name) {
+        const rk = `${_normSpaceUpper(r.manager)}_${_normSpaceUpper(r.caller_name)}`;
+        if (deletedOfficerKeys.has(rk) && !_isTombDefeatedByReactivation(rk)) return true;
+      }
       return false;
     }
 
@@ -5413,13 +5577,17 @@
     async function syncDeletedTombstonesWithCloud() {
       if (!supabaseClient) return;
       try {
-        const { data } = await supabaseClient
-          .from('bank_transactions')
-          .select('narration')
-          .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
-          .order('updated_at', { ascending: false, nullsFirst: false })
-          .order('id', { ascending: false })
-          .limit(1);
+        const [tbRes] = await Promise.all([
+          supabaseClient
+            .from('bank_transactions')
+            .select('narration')
+            .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
+            .order('updated_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false })
+            .limit(1),
+          _pullCallerReactivationsFromCloud()
+        ]);
+        const data = tbRes && tbRes.data;
 
         if (data && data.length > 0 && data[0].narration) {
           const cloudTombstones = JSON.parse(data[0].narration);
@@ -5433,12 +5601,12 @@
                 for (const am of activeMgrUpperSet) {
                   if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
                 }
-                if (_isOfficerTombKeyPendingRemoved(ku)) return;
+                if (_isOfficerTombKeyPendingRemoved(ku) || _isTombDefeatedByReactivation(ku)) return;
                 nextOff.add(ku);
               });
               _pendingTombAddOff.forEach(k => {
                 const ku = _normalizeTombKeyStr(k);
-                if (ku && !_isOfficerTombKeyPendingRemoved(ku)) nextOff.add(ku);
+                if (ku && !_isOfficerTombKeyPendingRemoved(ku) && !_isTombDefeatedByReactivation(ku)) nextOff.add(ku);
               });
               deletedOfficerKeys = nextOff;
             }
@@ -5465,15 +5633,20 @@
     async function saveDeletedTombstonesToCloud() {
       localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
       localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
+      _saveLocalTombMeta();
       if (!supabaseClient) return;
       const runSave = async () => {
         try {
-          const { data } = await supabaseClient
-            .from('bank_transactions')
-            .select('id, narration')
-            .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
-            .order('updated_at', { ascending: false, nullsFirst: false })
-            .order('id', { ascending: false });
+          const [tbRes, reactRows] = await Promise.all([
+            supabaseClient
+              .from('bank_transactions')
+              .select('id, narration')
+              .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
+              .order('updated_at', { ascending: false, nullsFirst: false })
+              .order('id', { ascending: false }),
+            _pullCallerReactivationsFromCloud()
+          ]);
+          const data = tbRes && tbRes.data;
 
           const activeMgrUpperSet = _getActiveManagerUpperSet();
           let hasCloudRow = false;
@@ -5498,18 +5671,18 @@
               for (const am of activeMgrUpperSet) {
                 if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
               }
-              if (_isOfficerTombKeyPendingRemoved(ku)) return;
+              if (_isOfficerTombKeyPendingRemoved(ku) || _isTombDefeatedByReactivation(ku)) return;
               mergedOff.add(ku);
             });
           } else {
             deletedOfficerKeys.forEach(k => {
               const ku = _normalizeTombKeyStr(k);
-              if (ku && !_isOfficerTombKeyPendingRemoved(ku)) mergedOff.add(ku);
+              if (ku && !_isOfficerTombKeyPendingRemoved(ku) && !_isTombDefeatedByReactivation(ku)) mergedOff.add(ku);
             });
           }
           _pendingTombAddOff.forEach(k => {
             const ku = _normalizeTombKeyStr(k);
-            if (ku && !_isOfficerTombKeyPendingRemoved(ku)) mergedOff.add(ku);
+            if (ku && !_isOfficerTombKeyPendingRemoved(ku) && !_isTombDefeatedByReactivation(ku)) mergedOff.add(ku);
           });
 
           const mergedPaid = new Set();
@@ -5556,6 +5729,7 @@
               .insert([{ bank_name: 'SYSTEM', ref_no: 'SYS_DELETED_TOMBSTONES', tx_date: '01-01-2026', amount: 0, narration: payloadJson, status: 'SYSTEM' }]);
             writeOk = !error;
           }
+          await _pushCallerReactivationsToCloud(reactRows);
           if (writeOk) {
             _pendingTombAddOff.clear();
             _pendingTombDelOff.clear();
@@ -11140,40 +11314,64 @@ const CANONICAL_CALLER_DIRECTORY = {
           });
         }
       }
-      const keysToClear = [upperName];
-      if (upperNoDot) keysToClear.push(upperNoDot);
+      const keysToClear = mgrVariants.size === 0 ? [upperName] : [];
+      if (mgrVariants.size === 0 && upperNoDot) keysToClear.push(upperNoDot);
       mgrVariants.forEach(mv => {
         keysToClear.push(`${mv}_${upperName}`);
         if (upperNoDot) keysToClear.push(`${mv}_${upperNoDot}`);
       });
 
       const beforeSize = deletedOfficerKeys.size;
+      const clearedMetaTokens = new Set(keysToClear);
       keysToClear.forEach(kc => {
         deletedOfficerKeys.delete(kc);
         _pendingTombAddOff.delete(kc);
         _pendingTombDelOff.add(kc);
       });
-      _pendingTombDelOff.add(`__SUFFIX__${upperName}`);
-      if (upperNoDot) _pendingTombDelOff.add(`__SUFFIX_NODOT__${upperNoDot}`);
+      if (mgrVariants.size === 0) {
+        _pendingTombDelOff.add(`__SUFFIX__${upperName}`);
+        if (upperNoDot) _pendingTombDelOff.add(`__SUFFIX_NODOT__${upperNoDot}`);
+      }
+
+      const isSameOrAliasMgr = (tMgr) => {
+        if (!tMgr || mgrVariants.size === 0) return true;
+        if (mgrVariants.has(tMgr)) return true;
+        const refMgr = canonMgr || mgrName;
+        return Boolean(refMgr && typeof isOfficerUnderManager === 'function' &&
+          (isOfficerUnderManager({ manager: refMgr }, tMgr) || isOfficerUnderManager({ manager: tMgr }, refMgr)));
+      };
 
       for (const k of Array.from(deletedOfficerKeys)) {
         const kUp = _normalizeTombKeyStr(k);
         const kNoDot = _normNoDotUpper(kUp);
         const idxU = kUp.indexOf('_');
+        const kMgr = idxU >= 0 ? kUp.slice(0, idxU) : '';
         const kSuffix = idxU >= 0 ? kUp.slice(idxU + 1) : kUp;
         const kSuffixNoDot = _normNoDotUpper(kSuffix);
         if (
-          kUp === upperName || (upperNoDot && kNoDot === upperNoDot) ||
-          kSuffix === upperName || (upperNoDot && kSuffixNoDot === upperNoDot)
+          (kSuffix === upperName || (upperNoDot && kSuffixNoDot === upperNoDot)) &&
+          isSameOrAliasMgr(kMgr)
         ) {
           deletedOfficerKeys.delete(k);
           _pendingTombDelOff.add(kUp);
-          if (kNoDot) _pendingTombDelOff.add(kNoDot);
+          clearedMetaTokens.add(kUp);
+          if (kNoDot) {
+            _pendingTombDelOff.add(kNoDot);
+            clearedMetaTokens.add(kNoDot);
+          }
         }
       }
       for (const pk of Array.from(_pendingTombAddOff)) {
-        if (_isOfficerTombKeyPendingRemoved(pk)) _pendingTombAddOff.delete(pk);
+        const pUp = _normalizeTombKeyStr(pk);
+        const idxU = pUp.indexOf('_');
+        const pMgr = idxU >= 0 ? pUp.slice(0, idxU) : '';
+        const pSuffix = idxU >= 0 ? pUp.slice(idxU + 1) : pUp;
+        const pSuffixNoDot = _normNoDotUpper(pSuffix);
+        if (_isOfficerTombKeyPendingRemoved(pk) || ((pSuffix === upperName || (upperNoDot && pSuffixNoDot === upperNoDot)) && isSameOrAliasMgr(pMgr))) {
+          _pendingTombAddOff.delete(pk);
+        }
       }
+      _recordTombMetaEvent('cleared', Array.from(clearedMetaTokens), Date.now());
       const removed = deletedOfficerKeys.size !== beforeSize;
       localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
       try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
@@ -13540,6 +13738,9 @@ const CANONICAL_CALLER_DIRECTORY = {
                 }
               });
               const updatedMaster = Array.from(_masterDedup.values());
+              if (typeof restorePinnedNewCallers === 'function') {
+                restorePinnedNewCallers(updatedMaster);
+              }
               if (typeof applyLockedTargets === 'function') {
                 applyLockedTargets(updatedMaster);
               }
@@ -24971,8 +25172,17 @@ var misExpandedManagers = new Set();
         return;
       }
       const name = normalizeCreditTraingleName(document.getElementById('officer-input-name').value.replace(/\s+/g, ' ').trim().toUpperCase());
-      const empCode = document.getElementById('officer-input-emp-code') ? document.getElementById('officer-input-emp-code').value.trim().toUpperCase() : '';
-      const joiningDate = document.getElementById('officer-input-joining-date') ? document.getElementById('officer-input-joining-date').value.trim() : '';
+      let empCode = document.getElementById('officer-input-emp-code') ? document.getElementById('officer-input-emp-code').value.trim().toUpperCase() : '';
+      let joiningDate = document.getElementById('officer-input-joining-date') ? document.getElementById('officer-input-joining-date').value.trim() : '';
+      let branchFromDir = '';
+      if (typeof CANONICAL_CALLER_DIRECTORY !== 'undefined' && name) {
+        const cUpDir = CANONICAL_CALLER_DIRECTORY[name] || CANONICAL_CALLER_DIRECTORY[name.replace(/\(\s*SELF\s*\)/ig, '').trim()];
+        if (cUpDir) {
+          if (!empCode && cUpDir.emp) empCode = String(cUpDir.emp).trim().toUpperCase();
+          if (!joiningDate && cUpDir.doj) joiningDate = String(cUpDir.doj).trim();
+          if (cUpDir.branch) branchFromDir = String(cUpDir.branch).trim().toUpperCase();
+        }
+      }
       const statusVal = document.getElementById('officer-input-status') ? document.getElementById('officer-input-status').value : 'ACTIVE';
       const isExitedStatus = (statusVal === 'LEFT' || statusVal === 'RESIGNED');
       const exitDateVal = isExitedStatus && document.getElementById('officer-input-exit-date')
@@ -25143,6 +25353,7 @@ var misExpandedManagers = new Set();
             aliases: name,
             emp_code: empCode,
             joining_date: joiningDate ? (typeof formatHrDateDisplay === 'function' ? formatHrDateDisplay(joiningDate) : joiningDate) : '',
+            branch: branchFromDir || (typeof getBranchForManager === 'function' ? getBranchForManager(chosenMgr || (currentUser ? currentUser.name : (currentManager || ''))) : ''),
             status: statusVal,
             inactive: isExitedStatus,
             target: target,
@@ -25508,6 +25719,9 @@ var misExpandedManagers = new Set();
         delete off.exit_date;
         delete off.exit_reason;
         delete off.inactive_since;
+        if (typeof clearCallerTombstone === 'function') {
+          await clearCallerTombstone(off.name, off.manager || currentManager || '', { pushCloud: true });
+        }
       }
       const offName = (off.name || '').toUpperCase().trim();
       const chosenMgr = off.manager || currentManager || '';
@@ -26047,6 +26261,7 @@ var misExpandedManagers = new Set();
             delete off.exit_date;
             delete off.exit_reason;
             delete off.inactive_since;
+            off._reactivatedInBatch = true;
           }
         }
         if (tInp && targetChanged) off.target = newTarget;
@@ -26091,10 +26306,21 @@ var misExpandedManagers = new Set();
 
       if (changedCallers.length > 0) {
         window.__lastLocalTargetEditTime = Date.now();
+        let anyReactivatedBatch = false;
         for (const off of changedCallers) {
           if (off && off.name) {
+            if (off._reactivatedInBatch) {
+              delete off._reactivatedInBatch;
+              anyReactivatedBatch = true;
+              if (typeof clearCallerTombstone === 'function') {
+                try { await clearCallerTombstone(off.name, off.manager || '', { pushCloud: false }); } catch(e) {}
+              }
+            }
             try { await updateEditedCallerPin(off.name, off.manager, off, { pushCloud: false }); } catch(e) {}
           }
+        }
+        if (anyReactivatedBatch && typeof saveDeletedTombstonesToCloud === 'function') {
+          try { await saveDeletedTombstonesToCloud(); } catch(e) {}
         }
       }
 
