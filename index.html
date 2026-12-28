@@ -25951,8 +25951,8 @@ var misExpandedManagers = new Set();
       updateRequestsBadge();
     }
 
-    // New caller added by a manager: the opening MTD is saved as an auto-approved MTD entry
-    // dated yesterday (it counts only in this month). The Today amount waits for the admin.
+    // New caller added by a manager: any opening amounts must wait for Admin approval (never auto-approved,
+    // preventing duplicate MTD when payments are also entered in Paid Data).
     async function recordNewCallerOpening(off, mtd, today) {
       const todayStr = getTodayFormattedStr();
       const recs = [];
@@ -25960,9 +25960,7 @@ var misExpandedManagers = new Set();
         const y = new Date(); y.setDate(y.getDate() - 1);
         const yStr = dateStrOf(y);
         if (isMtdDateBeforeToday(yStr, todayStr)) {
-          const r = newRequestRecord(off, 'MTD', yStr, mtd, 'Opening MTD for a new caller');
-          r.status = 'APPROVED'; r.decided_by = 'Auto-approved (new caller)'; r.decided_at = new Date().toISOString();
-          recs.push(r);
+          recs.push(newRequestRecord(off, 'MTD', yStr, mtd, 'Opening MTD for a new caller'));
         } else {
           showToast('Today is the 1st of the month, so there is no MTD to set.', 'info');
         }
@@ -25972,7 +25970,7 @@ var misExpandedManagers = new Set();
       try {
         await changeCollectionRequests(list => { list.push(...recs); });
         syncLiveCollectionFromPaidFile(false);
-        if (today) showToast(`The Today amount for ${off.name} is sent to the admin for approval.`, 'info');
+        showToast(`Opening collection request for ${off.name} is sent to the admin for approval.`, 'info');
       } catch(e) {
         showToast('The opening amounts were not saved. Please send them from Requests.', 'error');
       }
@@ -26079,14 +26077,13 @@ var misExpandedManagers = new Set();
       renderRequestsList();
     }
 
-    // Admin: both fields open (manual adjustment). Manager, new caller: opening MTD is saved,
-    // Today goes to the admin as a request. Manager, existing caller: both locked.
+    // Admin: both fields open (manual adjustment). Non-Admin: locked so collections only come from Paid Data
+    // (prevents accidental double-counting between Add Officer and Paid Data).
     function lockCollectionFieldsForNonAdmin(isNewCaller) {
       const isAdmin = currentRole === 'ADMIN';
-      const locked = !isAdmin && !isNewCaller;
+      const locked = !isAdmin;
       const labels = isAdmin ? ['AOY / MTD adjustment', 'Today adjustment']
-        : isNewCaller ? ['Opening MTD (this month)', 'Today (needs admin approval)']
-        : ['AOY / MTD (admin only)', 'Today (admin only)'];
+        : ['AOY / MTD (from Paid Data)', 'Today (from Paid Data)'];
       [['officer-input-aoy', 'officer-label-aoy', labels[0]], ['officer-input-today', 'officer-label-today', labels[1]]].forEach(([id, labelId, text]) => {
         const el = document.getElementById(id);
         const lb = document.getElementById(labelId);
@@ -26094,7 +26091,7 @@ var misExpandedManagers = new Set();
         if (!el) return;
         el.disabled = locked;
         el.style.opacity = locked ? '0.5' : '';
-        el.title = locked ? 'Collections come from paid cases. To change one, send a request from Requests on the Daily MIS.' : '';
+        el.title = locked ? 'Collections come automatically from Paid Data. Do not enter here; use Paid Data (or Requests for exceptions).' : '';
       });
     }
 
