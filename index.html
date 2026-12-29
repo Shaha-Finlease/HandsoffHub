@@ -9,6 +9,10 @@
   <meta name="app-build-id" content="BUILD_20261120_173000">
   <meta name="app-version" content="4.6.9-live">
   <title>Shaha Finlease · Live Collections</title>
+  <link rel="preconnect" href="https://qoxotsrnbovprjdaacbk.supabase.co" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('shaha_ui_theme') === 'dark' ? 'dark' : 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }</script>
   <!-- Tailwind CSS -->
   <!-- Lucide Icons -->
@@ -20,7 +24,6 @@
   <!-- HTML2Canvas for WhatsApp Image Sharing -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap');
 
     /* ===== Tokens: warm charcoal, one coral accent ===== */
     :root {
@@ -5349,6 +5352,8 @@
           }
         }
       });
+      _tombMetaRev++;
+      if (typeof _lc !== 'undefined') _lc = null;
       _saveLocalTombMeta();
     }
 
@@ -5378,6 +5383,7 @@
       return Array.from(out);
     }
 
+    let _tombMetaRev = 0;
     function _recordTombMetaEvent(bucket, tokens, ts = Date.now()) {
       if (!_tombMeta[bucket]) _tombMeta[bucket] = {};
       const other = bucket === 'cleared' ? 'deleted' : 'cleared';
@@ -5389,6 +5395,8 @@
           delete _tombMeta[other][nt];
         }
       });
+      _tombMetaRev++;
+      if (typeof _lc !== 'undefined') _lc = null;
       _saveLocalTombMeta();
     }
 
@@ -5521,6 +5529,28 @@
       _pendingTombDelPaid.delete(sid);
     }
 
+    function _getTombByNameIndex() {
+      const t = (typeof _lcTables === 'function') ? _lcTables() : null;
+      if (t && t._tombByName) return t._tombByName;
+      const byName = new Map();
+      const rawHas = new Set();
+      for (const k of deletedOfficerKeys) {
+        if (!k) continue;
+        const ku = _normalizeTombKeyStr(k);
+        if (!ku || _isTombDefeatedByReactivation(ku)) continue;
+        rawHas.add(ku);
+        const idxU = ku.indexOf('_');
+        const tMgr = idxU >= 0 ? ku.slice(0, idxU) : '';
+        const tName = idxU >= 0 ? ku.slice(idxU + 1) : ku;
+        let arr = byName.get(tName);
+        if (!arr) { arr = []; byName.set(tName, arr); }
+        arr.push({ ku, hasUnder: idxU >= 0, tMgr, tName });
+      }
+      const res = { byName, rawHas };
+      if (t) t._tombByName = res;
+      return res;
+    }
+
     function isOfficerTombstoned(o) {
       if (!o) return true;
       const oName = _normSpaceUpper(o.name);
@@ -5530,21 +5560,17 @@
       if (o.manager && isUserDeleted(o.manager)) return true;
       const oMgr = _normSpaceUpper(o.manager);
       const k1 = oMgr ? `${oMgr}_${oName}` : oName;
-      if (deletedOfficerKeys.has(k1) && !_isTombDefeatedByReactivation(k1)) return true;
-      if (!oMgr && deletedOfficerKeys.has(oName) && !_isTombDefeatedByReactivation(oName)) return true;
-      for (const k of deletedOfficerKeys) {
-        if (!k) continue;
-        const ku = _normalizeTombKeyStr(k);
-        if (_isTombDefeatedByReactivation(ku)) continue;
-        if (ku === k1) return true;
-        if (!ku.includes('_') && ku === oName) return true;
-        if (ku.includes('_') && oMgr) {
-          const parts = ku.split('_');
-          const tMgr = parts[0];
-          const tName = parts.slice(1).join('_');
-          if (tName === oName && (tMgr === oMgr || isOfficerUnderManager({ manager: oMgr }, tMgr))) {
-            return true;
-          }
+      const { byName, rawHas } = _getTombByNameIndex();
+      if (rawHas.has(k1)) return true;
+      if (!oMgr && rawHas.has(oName)) return true;
+      const matches = byName.get(oName);
+      if (!matches) return false;
+      for (let i = 0; i < matches.length; i++) {
+        const entry = matches[i];
+        if (entry.ku === k1) return true;
+        if (!entry.hasUnder) return true;
+        if (oMgr && (entry.tMgr === oMgr || isOfficerUnderManager({ manager: oMgr }, entry.tMgr))) {
+          return true;
         }
       }
       return false;
@@ -5576,58 +5602,60 @@
 
     async function syncDeletedTombstonesWithCloud() {
       if (!supabaseClient) return;
-      try {
-        const [tbRes] = await Promise.all([
-          supabaseClient
-            .from('bank_transactions')
-            .select('narration')
-            .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
-            .order('updated_at', { ascending: false, nullsFirst: false })
-            .order('id', { ascending: false })
-            .limit(1),
-          _pullCallerReactivationsFromCloud()
-        ]);
-        const data = tbRes && tbRes.data;
+      return _coalescedCloud('tombstones', 4000, async () => {
+        try {
+          const [tbRes] = await Promise.all([
+            supabaseClient
+              .from('bank_transactions')
+              .select('narration')
+              .eq('ref_no', 'SYS_DELETED_TOMBSTONES')
+              .order('updated_at', { ascending: false, nullsFirst: false })
+              .order('id', { ascending: false })
+              .limit(1),
+            _pullCallerReactivationsFromCloud()
+          ]);
+          const data = tbRes && tbRes.data;
 
-        if (data && data.length > 0 && data[0].narration) {
-          const cloudTombstones = JSON.parse(data[0].narration);
-          if (cloudTombstones && typeof cloudTombstones === 'object') {
-            if (Array.isArray(cloudTombstones.officers)) {
-              const activeMgrUpperSet = _getActiveManagerUpperSet();
-              const nextOff = new Set();
-              cloudTombstones.officers.forEach(k => {
-                const ku = _normalizeTombKeyStr(k);
-                if (!ku) return;
-                for (const am of activeMgrUpperSet) {
-                  if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
-                }
-                if (_isOfficerTombKeyPendingRemoved(ku) || _isTombDefeatedByReactivation(ku)) return;
-                nextOff.add(ku);
-              });
-              _pendingTombAddOff.forEach(k => {
-                const ku = _normalizeTombKeyStr(k);
-                if (ku && !_isOfficerTombKeyPendingRemoved(ku) && !_isTombDefeatedByReactivation(ku)) nextOff.add(ku);
-              });
-              deletedOfficerKeys = nextOff;
+          if (data && data.length > 0 && data[0].narration) {
+            const cloudTombstones = JSON.parse(data[0].narration);
+            if (cloudTombstones && typeof cloudTombstones === 'object') {
+              if (Array.isArray(cloudTombstones.officers)) {
+                const activeMgrUpperSet = _getActiveManagerUpperSet();
+                const nextOff = new Set();
+                cloudTombstones.officers.forEach(k => {
+                  const ku = _normalizeTombKeyStr(k);
+                  if (!ku) return;
+                  for (const am of activeMgrUpperSet) {
+                    if (ku === am || ku === `${am}_${am}` || ku === `${am}_${am} (SELF)` || ku.endsWith(`_${am}`) || ku.endsWith(`_${am} (SELF)`)) return;
+                  }
+                  if (_isOfficerTombKeyPendingRemoved(ku) || _isTombDefeatedByReactivation(ku)) return;
+                  nextOff.add(ku);
+                });
+                _pendingTombAddOff.forEach(k => {
+                  const ku = _normalizeTombKeyStr(k);
+                  if (ku && !_isOfficerTombKeyPendingRemoved(ku) && !_isTombDefeatedByReactivation(ku)) nextOff.add(ku);
+                });
+                deletedOfficerKeys = nextOff;
+              }
+              if (Array.isArray(cloudTombstones.paidRecords)) {
+                const nextPaid = new Set();
+                cloudTombstones.paidRecords.forEach(id => {
+                  const sid = String(id || '').trim();
+                  if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
+                });
+                _pendingTombAddPaid.forEach(id => {
+                  const sid = String(id || '').trim();
+                  if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
+                });
+                deletedPaidRecordIds = nextPaid;
+              }
+              try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
+              localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
+              localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
             }
-            if (Array.isArray(cloudTombstones.paidRecords)) {
-              const nextPaid = new Set();
-              cloudTombstones.paidRecords.forEach(id => {
-                const sid = String(id || '').trim();
-                if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
-              });
-              _pendingTombAddPaid.forEach(id => {
-                const sid = String(id || '').trim();
-                if (sid && !_pendingTombDelPaid.has(sid)) nextPaid.add(sid);
-              });
-              deletedPaidRecordIds = nextPaid;
-            }
-            try { if (typeof _lc !== 'undefined') _lc = null; } catch (_) {}
-            localStorage.setItem('shaha_deleted_officer_keys_v1', JSON.stringify(Array.from(deletedOfficerKeys)));
-            localStorage.setItem('shaha_deleted_paid_record_ids_v1', JSON.stringify(Array.from(deletedPaidRecordIds)));
           }
-        }
-      } catch(e) {}
+        } catch(e) {}
+      });
     }
 
     async function saveDeletedTombstonesToCloud() {
@@ -7782,7 +7810,7 @@ const CANONICAL_CALLER_DIRECTORY = {
       syncCredentialsWithCloudOnce().then(() => autoMigrateAnuradhaToSubhashree()).catch(() => {});
       await checkAuthSession();
       if (typeof updateSdlmUploadButtonsVisibility === 'function') updateSdlmUploadButtonsVisibility();
-      if (typeof loadSdlmDailyDataFromCloud === 'function') {
+      if (currentUser && typeof loadSdlmDailyDataFromCloud === 'function') {
         loadSdlmDailyDataFromCloud().then(() => {
           if (typeof autoLoadSdlmFromFolder === 'function' && (!SDLM_DAILY_DATA || Object.keys(SDLM_DAILY_DATA).length === 0)) {
             autoLoadSdlmFromFolder().catch(()=>{});
@@ -7861,6 +7889,13 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (typeof initSdlmOctoberCache === 'function') initSdlmOctoberCache();
 
       if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
+
+      // Before login (#portal-app hidden), skip rendering all 11 invisible tabs on DOMContentLoaded;
+      // checkAuthSession() / handleLoginSubmit() immediately calculate and render the portal after sign-in.
+      if (triggerSource === 'init' && !currentUser) {
+        safeCreateIcons();
+        return;
+      }
 
       const allTabs = ['today-collection', 'total-collection', 'branch-collection', 'manager-collection', 'sdlm-comparison', 'mis-report', 'day-graph', 'caller-targets', 'paid-file', 'team-progress', 'dashboard'];
       allTabs.forEach(t => renderPortalTabById(t, { skipCloud: true }));
@@ -9000,11 +9035,42 @@ const CANONICAL_CALLER_DIRECTORY = {
       const db = await _cacheDb;
       if (db) { try { db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch (e) {} }
     }
+    // Coalescing helper for parallel cloud reads during login/refresh so identical read-only queries share 1 network call
+    const _cloudReadCoalesce = new Map();
+    function _clearCloudCoalesce(keyPrefix = '') {
+      if (!keyPrefix) { _cloudReadCoalesce.clear(); return; }
+      for (const k of _cloudReadCoalesce.keys()) {
+        if (k.startsWith(keyPrefix)) _cloudReadCoalesce.delete(k);
+      }
+    }
+    function _coalescedCloud(key, ttlMs, fn) {
+      const now = Date.now();
+      const ex = _cloudReadCoalesce.get(key);
+      if (ex && (ex.inFlight || (now - ex.at) < ttlMs)) {
+        return ex.promise;
+      }
+      const entry = { at: now, inFlight: true, promise: null };
+      entry.promise = Promise.resolve().then(fn).then(
+        val => { entry.inFlight = false; entry.at = Date.now(); return val; },
+        err => { _cloudReadCoalesce.delete(key); throw err; }
+      );
+      _cloudReadCoalesce.set(key, entry);
+      return entry.promise;
+    }
+
+    const _TINY_FAST_CLOUD_REFS = new Set([
+      'eq.SYS_PORTAL_CREDENTIALS', 'eq.SYS_DELETED_USER_KEYS', 'eq.SYS_USER_RENAME_ALIASES',
+      'eq.SYS_PINNED_PORTAL_USERS', 'eq.SYS_COLLECTION_REQUESTS', 'eq.SYS_DELETED_TOMBSTONES',
+      'eq.SYS_CALLER_REACTIVATIONS', 'eq.SYS_MANAGER_ASSIGNED_TARGETS', 'eq.SYS_PINNED_PAID_CASES',
+      'eq.SYS_ACTIVE_USER_SESSIONS', 'eq.SYS_APP_BUILD_VERSION', 'eq.SYS_ADMIN_BROADCAST_TS'
+    ]);
+
     async function egressSavingFetch(input, init) {
       const url = typeof input === 'string' ? input : input.url;
       const method = ((init && init.method) || 'GET').toUpperCase();
       if (method !== 'GET' || !url.includes('/rest/v1/bank_transactions?')) return fetch(input, init);
       const u = new URL(url);
+      if (_TINY_FAST_CLOUD_REFS.has(u.searchParams.get('ref_no') || '')) return fetch(input, init);
       const sel = u.searchParams.get('select') || '*';
       const selCols = sel.split(',').map(x => x.trim()).filter(Boolean);
       if (sel !== '*' && !selCols.includes('narration')) return fetch(input, init);
@@ -9154,6 +9220,7 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     async function syncCredentialsWithCloud() {
+      return _coalescedCloud('creds', 4000, async () => {
       let localUsers = {};
       try {
         const saved = localStorage.getItem('shaha_custom_credentials_v3');
@@ -9300,9 +9367,11 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
         renderUserManagerTable();
       }
+      });
     }
 
     async function saveCredentialsToCloud(removedKeys = []) {
+      if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('creds');
       const removedSet = new Set((Array.isArray(removedKeys) ? removedKeys : []).map(x => String(x || '').toLowerCase().trim()).filter(Boolean));
       removedSet.forEach(rk => deletedUserKeys.add(rk));
 
@@ -9405,21 +9474,24 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (btn && !silent) btn.disabled = true;
 
       try {
-        if (!silent) showToast('Refreshing all live data, collections & tables...', 'info');
+        if (!silent) {
+          showToast('Refreshing all live data, collections & tables...', 'info');
+          if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce();
+        }
 
-        // 1. Sync cloud tombstones (deleted items), credentials, paid files & leaderboard in parallel
-        await syncDeletedTombstonesWithCloud();
+        // 1. Sync cloud tombstones (deleted items), credentials, paid files, leaderboard & targets in parallel
         await Promise.all([
+          syncDeletedTombstonesWithCloud(),
           syncCredentialsWithCloud(),
-          loadPaidFileFromCloud(),
-          loadLeaderboardFromCloud(),
+          loadPaidFileFromCloud({ skipPostSync: true }),
+          loadLeaderboardFromCloud({ skipPostSync: true }),
           loadTodayProjectionsFromCloud(),
           loadManagerAssignedTargetsFromCloud()
         ]);
 
         // 2. Recalculate Live Collections from latest Paid Records
         withPortalTabScope(currentTab || 'today-collection', () => {
-          syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true });
+          syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true, force: true });
           calculateLeaderboard();
         });
 
@@ -9431,22 +9503,15 @@ const CANONICAL_CALLER_DIRECTORY = {
         withPortalTabScope('today-collection', updateTopKpis);
         if (typeof updateAllPortalMonthDropdowns === 'function') updateAllPortalMonthDropdowns();
 
-        // 4. SMART SELECTIVE TAB RENDERING: In background refresh, ONLY re-render the active tab
-        if (silent) {
-          if (currentTab === 'admin-permissions' && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
-            renderUserManagerTable();
-          } else {
-            renderPortalTabById(currentTab || 'today-collection', { skipCloud: true });
-          }
+        // 4. Render active view cleanly (hidden tabs render automatically on switchTab)
+        if (!silent) populateOfficerDropdowns();
+        if (currentTab === 'admin-permissions' && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') {
+          renderUserManagerTable();
         } else {
-          // Manual explicit refresh: re-render views while preserving each tab's independent month selection
-          populateOfficerDropdowns();
-          const refreshTabs = ['paid-file', 'mis-report', 'today-collection', 'branch-collection', 'manager-collection', 'total-collection', 'sdlm-comparison', 'caller-targets', 'day-graph', 'team-progress', 'dashboard'];
-          refreshTabs.forEach(t => renderPortalTabById(t, { skipCloud: true }));
-          if (currentTab && currentTab !== 'today-collection' && typeof syncLiveCollectionFromPaidFile === 'function') {
-            withPortalTabScope(currentTab, () => syncLiveCollectionFromPaidFile(false, false, { skipTopKpis: true }));
-          }
-          if (currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function') renderUserManagerTable();
+          renderPortalTabById(currentTab || 'today-collection', { skipCloud: true });
+        }
+        if (!silent && currentRole === 'ADMIN' && typeof renderUserManagerTable === 'function' && currentTab !== 'admin-permissions') {
+          renderUserManagerTable();
         }
 
         // Live re-render Manager Slide Drawer if currently open
@@ -10193,12 +10258,12 @@ const CANONICAL_CALLER_DIRECTORY = {
           try {
             const cloudStateMap = new Map();
             let reconcileOk = true;
-            for (let i = 0; i < cachedIds.length; i += 300) {
-              const chunk = cachedIds.slice(i, i + 300);
-              const { data: stateRows, error: stateErr } = await supabaseClient
-                .from('paid_records')
-                .select('id,manager_key,deleted')
-                .in('id', chunk);
+            const chunks = [];
+            for (let i = 0; i < cachedIds.length; i += 300) chunks.push(cachedIds.slice(i, i + 300));
+            const chunkResults = await Promise.all(chunks.map(chunk =>
+              supabaseClient.from('paid_records').select('id,manager_key,deleted').in('id', chunk)
+            ));
+            for (const { data: stateRows, error: stateErr } of chunkResults) {
               if (stateErr || !Array.isArray(stateRows)) {
                 reconcileOk = false;
                 break;
@@ -10335,7 +10400,8 @@ const CANONICAL_CALLER_DIRECTORY = {
       return true;
     }
 
-    async function loadPaidFileFromCloud() {
+    async function loadPaidFileFromCloud(opts = {}) {
+      const skipPostSync = Boolean(opts && opts.skipPostSync);
       const { isAdm, myMgrName, cloudRef, localKey } = getPaidFileStorageKeys();
       let loaded = false;
 
@@ -10354,9 +10420,11 @@ const CANONICAL_CALLER_DIRECTORY = {
           const normOk = await loadPaidRecordsFromNormalizedTable(isAdm, myDisplayMgr, isAdm ? 'admin' : myMgrName, localKey);
           if (normOk !== false) {
             if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
-            if (currentTab === 'paid-file') renderPaidFileTable();
-            populateOfficerDropdowns();
-            syncLiveCollectionFromPaidFile(false);
+            if (!skipPostSync) {
+              if (currentTab === 'paid-file') renderPaidFileTable();
+              populateOfficerDropdowns();
+              syncLiveCollectionFromPaidFile(false);
+            }
             return;
           }
         } catch (e) {
@@ -10617,9 +10685,11 @@ const CANONICAL_CALLER_DIRECTORY = {
 
       if (typeof applyManagerRenameCascadeLocal === 'function') applyManagerRenameCascadeLocal();
       if (typeof purgeOctoberPaidRecordsFromMemoryAndLocal === 'function') purgeOctoberPaidRecordsFromMemoryAndLocal();
-      if (currentTab === 'paid-file') renderPaidFileTable();
-      populateOfficerDropdowns();
-      syncLiveCollectionFromPaidFile(false);
+      if (!skipPostSync) {
+        if (currentTab === 'paid-file') renderPaidFileTable();
+        populateOfficerDropdowns();
+        syncLiveCollectionFromPaidFile(false);
+      }
     }
 
     async function savePaidFileToCloud(notify = false, targetMgrKeys = null) {
@@ -11119,6 +11189,13 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     let _callerPinsSyncQueue = Promise.resolve();
     function syncAddedCallerPinsWithCloud(pushLocal = false) {
+      if (!pushLocal && supabaseClient) {
+        return _coalescedCloud('caller_pins_pull', 4000, () => syncAddedCallerPinsWithCloudImpl(false));
+      }
+      if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('caller_pins_pull');
+      return syncAddedCallerPinsWithCloudImpl(pushLocal);
+    }
+    function syncAddedCallerPinsWithCloudImpl(pushLocal = false) {
       const run = async () => {
         let localPins = mergePinArrays(readLocalAddedCallerPins(), []);
         localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(localPins));
@@ -11143,6 +11220,7 @@ const CANONICAL_CALLER_DIRECTORY = {
           }
           const merged = mergePinArrays(cloudPins, localPins);
           localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(merged));
+          if (typeof _lc !== 'undefined') _lc = null;
           if (pushLocal) {
             const payload = JSON.stringify(merged);
             if (data && data.length > 0) {
@@ -11178,8 +11256,15 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (!Array.isArray(targetList)) return false;
       let changed = false;
       try {
-        const pins = mergePinArrays(readLocalAddedCallerPins(), []);
-        localStorage.setItem('shaha_added_callers_pin_v1', JSON.stringify(pins));
+        const lc = (typeof _lcTables === 'function') ? _lcTables() : null;
+        let pins = lc && lc._mergedPins ? lc._mergedPins : null;
+        if (!pins) {
+          const rawStr = localStorage.getItem('shaha_added_callers_pin_v1') || '';
+          pins = mergePinArrays(readLocalAddedCallerPins(), []);
+          const nextStr = JSON.stringify(pins);
+          if (nextStr !== rawStr) localStorage.setItem('shaha_added_callers_pin_v1', nextStr);
+          if (lc) lc._mergedPins = pins;
+        }
         if (pins.length === 0) return false;
         for (const p of pins) {
           if (scopeMgr && !isOfficerUnderManager(p, scopeMgr)) continue;
@@ -11488,6 +11573,24 @@ const CANONICAL_CALLER_DIRECTORY = {
       );
     }
 
+    function _getTargetRegistryNameIndex() {
+      const lc = (typeof _lcTables === 'function') ? _lcTables() : null;
+      if (lc && lc._regNameIdx) return lc._regNameIdx;
+      const byName = new Map();
+      for (const existingKey in officerTargetRegistry) {
+        const ev = officerTargetRegistry[existingKey];
+        if (!ev || typeof ev !== 'object') continue;
+        const evName = normalizeCreditTraingleName(String(ev.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
+        if (!evName) continue;
+        const evMk = ev.managerKey || getManagerStorageKey(ev.manager || '');
+        let arr = byName.get(evName);
+        if (!arr) { arr = []; byName.set(evName, arr); }
+        arr.push([existingKey, evMk]);
+      }
+      if (lc) lc._regNameIdx = byName;
+      return byName;
+    }
+
     function getCallerRegistryKeys(callerName, managerName, aliasesStr = '') {
       const cleanName = normalizeCreditTraingleName(String(callerName || '').replace(/\s+/g, ' ').toUpperCase().trim());
       const mKey = getManagerStorageKey(managerName || '');
@@ -11499,14 +11602,14 @@ const CANONICAL_CALLER_DIRECTORY = {
           keySet.add(al);
         });
       }
-      // Also capture any existing registry alias entries bound to this canonical caller under the same manager
-      for (const existingKey in officerTargetRegistry) {
-        const ev = officerTargetRegistry[existingKey];
-        if (!ev || typeof ev !== 'object') continue;
-        const evName = normalizeCreditTraingleName(String(ev.name || '').replace(/\s+/g, ' ').toUpperCase().trim());
-        const evMk = ev.managerKey || getManagerStorageKey(ev.manager || '');
-        if (evName === cleanName && (!mKey || !evMk || evMk === mKey || evMk === 'all')) {
-          keySet.add(existingKey);
+      // Indexed lookup over officerTargetRegistry instead of scanning all 700+ keys per caller
+      const regHits = _getTargetRegistryNameIndex().get(cleanName);
+      if (regHits) {
+        for (let i = 0; i < regHits.length; i++) {
+          const [existingKey, evMk] = regHits[i];
+          if (!mKey || !evMk || evMk === mKey || evMk === 'all') {
+            keySet.add(existingKey);
+          }
         }
       }
       return { cleanName, mKey, primaryKey: `${mKey}_${cleanName}`, keys: Array.from(keySet) };
@@ -11705,8 +11808,13 @@ const CANONICAL_CALLER_DIRECTORY = {
     function applyLockedTargets(officersList) {
       if (!Array.isArray(officersList)) return false;
       let changed = false;
-      let hardLocks = {};
-      try { hardLocks = JSON.parse(localStorage.getItem('shaha_authoritative_hardlocked_targets_v2') || '{}') || {}; } catch(_) {}
+      const lc = (typeof _lcTables === 'function') ? _lcTables() : null;
+      let hardLocks = lc && lc._hardLocks ? lc._hardLocks : null;
+      if (!hardLocks) {
+        hardLocks = {};
+        try { hardLocks = JSON.parse(localStorage.getItem('shaha_authoritative_hardlocked_targets_v2') || '{}') || {}; } catch(_) {}
+        if (lc) lc._hardLocks = hardLocks;
+      }
 
       officersList.forEach(off => {
         if (!off || !off.name) return;
@@ -11832,6 +11940,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         }
       });
       if (changed) {
+        if (lc) { lc._regNameIdx = null; lc._hardLocks = hardLocks; }
         try {
           localStorage.setItem('shaha_authoritative_hardlocked_targets_v2', JSON.stringify(hardLocks));
           localStorage.setItem('shaha_officer_target_registry_v1', JSON.stringify(officerTargetRegistry));
@@ -11877,6 +11986,13 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     let _targetRegSyncQueue = Promise.resolve();
     function syncTargetRegistryWithCloud(pushLocal = false) {
+      if (!pushLocal && supabaseClient) {
+        return _coalescedCloud('target_reg_pull', 4000, () => syncTargetRegistryWithCloudImpl(false));
+      }
+      if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('target_reg_pull');
+      return syncTargetRegistryWithCloudImpl(pushLocal);
+    }
+    function syncTargetRegistryWithCloudImpl(pushLocal = false) {
       const run = async () => {
         if (!supabaseClient) return officerTargetRegistry;
         try {
@@ -12197,36 +12313,38 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     async function loadManagerAssignedTargetsFromCloud() {
       if (!supabaseClient) return;
-      try {
-        const { data, error } = await supabaseClient
-          .from('bank_transactions')
-          .select('id, narration, updated_at')
-          .eq('ref_no', 'SYS_MANAGER_ASSIGNED_TARGETS')
-          .order('updated_at', { ascending: false, nullsFirst: false })
-          .order('id', { ascending: false })
-          .limit(1);
+      return _coalescedCloud('mgr_targets', 4000, async () => {
+        try {
+          const { data, error } = await supabaseClient
+            .from('bank_transactions')
+            .select('id, narration, updated_at')
+            .eq('ref_no', 'SYS_MANAGER_ASSIGNED_TARGETS')
+            .order('updated_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false })
+            .limit(1);
 
-        if (!error && data && data.length > 0 && data[0].narration) {
-          const cloudTargets = JSON.parse(data[0].narration);
-          if (cloudTargets && typeof cloudTargets === 'object') {
-            for (const k in cloudTargets) {
-              const cItem = cloudTargets[k];
-              if (!cItem || typeof cItem !== 'object') continue;
-              const canonK = canonicalizeManagerTargetName(cItem.manager || k);
-              if (!canonK || NON_MANAGER_TARGET_NAMES.has(canonK)) continue;
-              const lItem = managerAssignedTargets[canonK];
-              const cTs = Number(cItem.updatedAt) || 0;
-              const lTs = Number(lItem && lItem.updatedAt) || 0;
-              if (!lItem || cTs >= lTs) {
-                managerAssignedTargets[canonK] = { ...cItem, manager: canonK };
+          if (!error && data && data.length > 0 && data[0].narration) {
+            const cloudTargets = JSON.parse(data[0].narration);
+            if (cloudTargets && typeof cloudTargets === 'object') {
+              for (const k in cloudTargets) {
+                const cItem = cloudTargets[k];
+                if (!cItem || typeof cItem !== 'object') continue;
+                const canonK = canonicalizeManagerTargetName(cItem.manager || k);
+                if (!canonK || NON_MANAGER_TARGET_NAMES.has(canonK)) continue;
+                const lItem = managerAssignedTargets[canonK];
+                const cTs = Number(cItem.updatedAt) || 0;
+                const lTs = Number(lItem && lItem.updatedAt) || 0;
+                if (!lItem || cTs >= lTs) {
+                  managerAssignedTargets[canonK] = { ...cItem, manager: canonK };
+                }
               }
+              normalizeManagerAssignedTargets();
             }
-            normalizeManagerAssignedTargets();
           }
+        } catch (e) {
+          console.warn('Error loading manager assigned targets from cloud:', e);
         }
-      } catch (e) {
-        console.warn('Error loading manager assigned targets from cloud:', e);
-      }
+      });
     }
 
     async function saveManagerAssignedTarget(mgrName, amount, notes = '') {
@@ -12935,46 +13053,50 @@ const CANONICAL_CALLER_DIRECTORY = {
 
     async function loadTodayProjectionsFromCloud() {
       if (!supabaseClient) return false;
-      try {
-        _lastTodayProjFetchAt = Date.now();
-        const { data, error } = await supabaseClient
-          .from('bank_transactions')
-          .select('id, ref_no, narration, updated_at')
-          .like('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS%')
-          .order('updated_at', { ascending: false, nullsFirst: false })
-          .order('id', { ascending: false });
+      return _coalescedCloud('today_proj', 4000, async () => {
+        try {
+          _lastTodayProjFetchAt = Date.now();
+          const { data, error } = await supabaseClient
+            .from('bank_transactions')
+            .select('id, ref_no, narration, updated_at')
+            .like('ref_no', 'SYS_TODAY_MANAGER_PROJECTIONS%')
+            .order('updated_at', { ascending: false, nullsFirst: false })
+            .order('id', { ascending: false });
 
-        if (!error && Array.isArray(data) && data.length > 0) {
-          let anyChanged = false;
-          for (const row of data) {
-            if (!row || !row.narration) continue;
-            try {
-              const cloudProjections = JSON.parse(row.narration);
-              if (cloudProjections && typeof cloudProjections === 'object') {
-                if (mergeTodayProjectionPayload(todayManagerProjections, cloudProjections)) {
-                  anyChanged = true;
+          if (!error && Array.isArray(data) && data.length > 0) {
+            let anyChanged = false;
+            for (const row of data) {
+              if (!row || !row.narration) continue;
+              try {
+                const cloudProjections = JSON.parse(row.narration);
+                if (cloudProjections && typeof cloudProjections === 'object') {
+                  if (mergeTodayProjectionPayload(todayManagerProjections, cloudProjections)) {
+                    anyChanged = true;
+                  }
                 }
-              }
-            } catch(_) {}
+              } catch(_) {}
+            }
+            if (anyChanged) {
+              localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
+            }
+            return anyChanged;
           }
-          if (anyChanged) {
-            localStorage.setItem('shaha_today_manager_projections_v1', JSON.stringify(todayManagerProjections));
-          }
-          return anyChanged;
+        } catch(e) {
+          console.warn('Error loading today projections from cloud:', e);
         }
-      } catch(e) {
-        console.warn('Error loading today projections from cloud:', e);
-      }
-      return false;
+        return false;
+      });
     }
 
     async function refreshTodayProjectionsOnView(force = false) {
       if (!supabaseClient) return false;
       if (!force && (Date.now() - _lastTodayProjFetchAt) < 4000) return false;
+      if (force && typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('today_proj');
       return await loadTodayProjectionsFromCloud();
     }
 
     async function saveTodayProjectionToCloud(dateStr, mgrName, amount, notes = '') {
+      if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('today_proj');
       const normDate = normalizeProjectionDateKey(dateStr);
       const mClean = resolveCanonicalProjectionMgrName(mgrName);
       if (!normDate || !mClean) return false;
@@ -13224,29 +13346,46 @@ const CANONICAL_CALLER_DIRECTORY = {
     }
 
     // --- Cloud Sync for Leaderboard MIS (Per-Manager Isolated Storage) ---
-    async function loadLeaderboardFromCloud() {
-      if (typeof syncDeletedTombstonesWithCloud === 'function') await syncDeletedTombstonesWithCloud();
-      await loadCollectionRequests();
-      await syncAddedCallerPinsWithCloud(false);
-      await syncTargetRegistryWithCloud(false);
+    async function loadLeaderboardFromCloud(opts = {}) {
+      const skipPostSync = Boolean(opts && opts.skipPostSync);
       const { isAdm, myMgrName, cloudRef, localKey } = getLeaderboardStorageKeys();
+      const myDisplayNamePre = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
+
+      // Parallelize auxiliary metadata syncs AND MIS master/partition queries together instead of 6 sequential waterfalls
+      const auxSyncsPromise = Promise.all([
+        (typeof syncDeletedTombstonesWithCloud === 'function' ? syncDeletedTombstonesWithCloud() : Promise.resolve()),
+        loadCollectionRequests(),
+        syncAddedCallerPinsWithCloud(false),
+        syncTargetRegistryWithCloud(false)
+      ]);
+      const safeQ = p => Promise.resolve(p).catch(() => ({ data: null }));
+      const masterQueryPromise = supabaseClient
+        ? safeQ(supabaseClient.from('bank_transactions').select('id,ref_no,narration,updated_at').eq('ref_no', 'SYS_LEADERBOARD_MIS').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1))
+        : Promise.resolve({ data: null });
+      let partQueryPromise = Promise.resolve({ data: null });
+      if (supabaseClient) {
+        if (!isAdm) {
+          const lbQueryKeys = (typeof getManagerPartitionRefsForQuery === 'function')
+            ? getManagerPartitionRefsForQuery('SYS_LEADERBOARD_MIS_', myDisplayNamePre || myMgrName)
+            : [cloudRef];
+          if (!lbQueryKeys.includes(cloudRef)) lbQueryKeys.unshift(cloudRef);
+          partQueryPromise = safeQ(supabaseClient.from('bank_transactions').select('id,ref_no,narration,updated_at').in('ref_no', lbQueryKeys).order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(10));
+        } else {
+          partQueryPromise = safeQ(supabaseClient.from('bank_transactions').select('ref_no, narration').like('ref_no', 'SYS_LEADERBOARD_MIS_%').order('updated_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }));
+        }
+      }
+      const [, masterResEarly, partResEarly] = await Promise.all([auxSyncsPromise, masterQueryPromise, partQueryPromise]);
       let loaded = false;
 
       if (!isAdm) {
         // NON-ADMIN MANAGER: Dual-sync from dedicated Manager partition & Master SYS_LEADERBOARD_MIS
-        const myDisplayName = (currentUser ? (currentUser.name || currentUser.username) : currentManager) || '';
+        const myDisplayName = myDisplayNamePre;
         let myCallersMap = new Map();
 
         // 1. Primary: Load Master SYS_LEADERBOARD_MIS
         if (supabaseClient) {
           try {
-            const { data: mData } = await supabaseClient
-              .from('bank_transactions')
-              .select('id,ref_no,narration,updated_at')
-              .eq('ref_no', 'SYS_LEADERBOARD_MIS')
-              .order('updated_at', { ascending: false, nullsFirst: false })
-              .order('id', { ascending: false })
-              .limit(1);
+            const mData = masterResEarly && masterResEarly.data;
 
             if (mData && mData.length > 0 && mData[0].narration) {
               const masterList = JSON.parse(mData[0].narration);
@@ -13263,17 +13402,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         // 2. Overlay Manager's own dedicated cloud partition (contains manager's freshest edits!)
         if (supabaseClient) {
           try {
-            const lbQueryKeys = (typeof getManagerPartitionRefsForQuery === 'function')
-              ? getManagerPartitionRefsForQuery('SYS_LEADERBOARD_MIS_', myDisplayName || myMgrName)
-              : [cloudRef];
-            if (!lbQueryKeys.includes(cloudRef)) lbQueryKeys.unshift(cloudRef);
-            const { data: pData } = await supabaseClient
-              .from('bank_transactions')
-              .select('id,ref_no,narration,updated_at')
-              .in('ref_no', lbQueryKeys)
-              .order('updated_at', { ascending: false, nullsFirst: false })
-              .order('id', { ascending: false })
-              .limit(10);
+            const pData = partResEarly && partResEarly.data;
 
             const seenPartRefs = new Set();
             if (Array.isArray(pData)) {
@@ -13354,13 +13483,7 @@ const CANONICAL_CALLER_DIRECTORY = {
 
         if (supabaseClient) {
           try {
-            const { data: mData } = await supabaseClient
-              .from('bank_transactions')
-              .select('id,ref_no,narration,updated_at')
-              .eq('ref_no', 'SYS_LEADERBOARD_MIS')
-              .order('updated_at', { ascending: false, nullsFirst: false })
-              .order('id', { ascending: false })
-              .limit(1);
+            const mData = masterResEarly && masterResEarly.data;
 
             let cleanList = [];
             const seenKeys = new Set();
@@ -13397,12 +13520,7 @@ const CANONICAL_CALLER_DIRECTORY = {
                   activeMgrStorageKeys.add(`SYS_LEADERBOARD_MIS_${getManagerStorageKey(m.name)}`);
                 }
               });
-              const { data: pRows } = await supabaseClient
-                .from('bank_transactions')
-                .select('ref_no, narration')
-                .like('ref_no', 'SYS_LEADERBOARD_MIS_%')
-                .order('updated_at', { ascending: false, nullsFirst: false })
-                .order('id', { ascending: false });
+              const pRows = partResEarly && partResEarly.data;
               const seenPartitionRefs = new Set();
               if (Array.isArray(pRows)) {
                 pRows.forEach(row => {
@@ -13521,10 +13639,12 @@ const CANONICAL_CALLER_DIRECTORY = {
       if (typeof autoMigrateAnuradhaToSubhashree === 'function') autoMigrateAnuradhaToSubhashree();
       if (typeof applyManagerRenameCascadeLocal === 'function') applyManagerRenameCascadeLocal();
       populateOfficerDropdowns();
-      syncLiveCollectionFromPaidFile(false);
-      renderLeaderboardMIS();
-      if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
-      updateTopKpis();
+      if (!skipPostSync) {
+        syncLiveCollectionFromPaidFile(false);
+        renderLeaderboardMIS();
+        if (typeof renderTop3Dashboard === 'function') renderTop3Dashboard();
+        updateTopKpis();
+      }
     }
 
     function updateAutosaveStatus(state = 'saved') {
@@ -13829,13 +13949,14 @@ const CANONICAL_CALLER_DIRECTORY = {
     // ==========================================
     function refreshCompanySummaryForTab(targetTab, renderFn) {
       const needsOct = (typeof getSelectedPortalMonthValue === 'function' && getSelectedPortalMonthValue(targetTab) === 'OCTOBER' && (!octoberPaidFileRecords || octoberPaidFileRecords.length === 0) && typeof loadOctoberPaidFileRecords === 'function');
+      const needsCompany = isManagerOnlyView() && ['branch-collection', 'manager-collection', 'today-collection'].includes(targetTab) && typeof loadCompanyCollectionData === 'function' && (!companyView || _companyViewFetchedMgr !== getCurrentManagerIdentifier() || !Array.isArray(companyView.others) || companyView.others.length === 0 || (Date.now() - _companyViewFetchedAt) >= 120000);
       const tasks = [];
-      if (needsOct) tasks.push(loadOctoberPaidFileRecords());
+      if (needsOct) tasks.push(Promise.resolve(loadOctoberPaidFileRecords()).then(() => true));
       if (targetTab === 'today-collection' && typeof refreshTodayProjectionsOnView === 'function') tasks.push(refreshTodayProjectionsOnView());
-      if (isManagerOnlyView() && ['branch-collection', 'manager-collection', 'today-collection'].includes(targetTab) && typeof loadCompanyCollectionData === 'function') tasks.push(loadCompanyCollectionData());
+      if (needsCompany) tasks.push(Promise.resolve(loadCompanyCollectionData()).then(res => Boolean(res)));
       if (tasks.length > 0) {
-        Promise.all(tasks).then(() => {
-          if (currentTab === targetTab && typeof renderFn === 'function') {
+        Promise.all(tasks).then(flags => {
+          if (flags.some(Boolean) && currentTab === targetTab && typeof renderFn === 'function') {
             withPortalTabScope(targetTab, renderFn);
           }
         }).catch(console.error);
@@ -14895,30 +15016,18 @@ const CANONICAL_CALLER_DIRECTORY = {
       return rb === 'ANURADHA' ? 'BANGALORE' : (rb || 'JOGESHWARI');
     }
 
-    /** Compute SDLM metrics dynamically from Paid Data for non-October months (e.g. Nov 2026 when viewing Dec 2026). */
-    function computeDynamicSdlmStats(sdlmDateStr, opts = {}) {
-      const pTarget = parseDateParts(sdlmDateStr);
-      if (!pTarget) return null;
-      if (pTarget.y === 2026 && pTarget.m === 10) return null;
-
-      const isSingleDayOnly = Boolean(opts && opts.isSingleDayOnly);
-      const scopeMgrRaw = String((opts && opts.scopeMgr) || '').trim();
-      const scopeBranchRaw = String((opts && opts.scopeBranch) || '').trim().toUpperCase();
-      const scopeCallerRaw = String((opts && opts.scopeCaller) || '').trim().toUpperCase();
-
-      const scopeMgrUpper = scopeMgrRaw.toUpperCase();
-      const canonScopeMgr = scopeMgrUpper
-        ? ((typeof canonicalizeManagerTargetName === 'function') ? canonicalizeManagerTargetName(scopeMgrUpper) : scopeMgrUpper)
-        : '';
-      const normScopeMgr = canonScopeMgr === 'ANURADHA' ? 'SUBHASHREE' : canonScopeMgr;
-      const normScopeBranch = scopeBranchRaw === 'ANURADHA' ? 'BANGALORE' : scopeBranchRaw;
-      const canonScopeCaller = scopeCallerRaw
-        ? ((typeof formatCallerDisplayName === 'function' ? formatCallerDisplayName(scopeCallerRaw) : scopeCallerRaw).toUpperCase().trim())
-        : '';
-
+    function _getDynamicSdlmMonthRecords(y, m) {
+      const lc = (typeof _lcTables === 'function') ? _lcTables() : null;
+      const isMgrView = typeof isManagerOnlyView === 'function' && isManagerOnlyView();
       const ownRecs = (typeof paidFileRecords !== 'undefined' && Array.isArray(paidFileRecords)) ? paidFileRecords : [];
+      const coLen = (isMgrView && typeof companyView !== 'undefined' && companyView && Array.isArray(companyView.allRecordsSummary)) ? companyView.allRecordsSummary.length : 0;
+      const cacheKey = `${y}-${m}|${isMgrView ? 1 : 0}|${ownRecs.length}|${coLen}`;
+      if (lc && lc._sdlmPrepared && lc._sdlmPreparedKey === cacheKey) {
+        return lc._sdlmPrepared;
+      }
+
       let recs = ownRecs;
-      if (typeof isManagerOnlyView === 'function' && isManagerOnlyView()) {
+      if (isMgrView) {
         let coRecs = (typeof companyView !== 'undefined' && companyView && Array.isArray(companyView.allRecordsSummary))
           ? companyView.allRecordsSummary
           : null;
@@ -14943,20 +15052,13 @@ const CANONICAL_CALLER_DIRECTORY = {
           recs = Array.from(mergedMap.values());
         }
       }
-      let sumAmt = 0;
-      let fallbackCases = 0;
-      const seenCusts = new Set();
-      let matchedAny = false;
 
-      recs.forEach(r => {
-        if (!r || isRecordTombstoned(r)) return;
+      const monthItems = [];
+      for (let i = 0; i < recs.length; i++) {
+        const r = recs[i];
+        if (!r || isRecordTombstoned(r)) continue;
         const pR = parseDateParts(r.pay_date);
-        if (!pR || pR.y !== pTarget.y || pR.m !== pTarget.m) return;
-        const inDateRange = isSingleDayOnly
-          ? (pR.d === pTarget.d)
-          : (pR.d >= 1 && pR.d <= pTarget.d);
-        if (!inDateRange) return;
-
+        if (!pR || pR.y !== y || pR.m !== m) continue;
         let rawMgr = String(r.manager || '').trim().toUpperCase();
         const rawCaller = normalizeCreditTraingleName(String(r.officer || '').trim().toUpperCase());
         if (rawMgr === 'ANURADHA' || ['AMBIKA', 'GOPAL', 'VENU'].some(k => rawCaller.includes(k))) {
@@ -14967,16 +15069,63 @@ const CANONICAL_CALLER_DIRECTORY = {
           : rawMgr;
         const effectiveMgr = recCanonMgr === 'ANURADHA' ? 'SUBHASHREE' : recCanonMgr;
         const recBranch = resolveDynamicSdlmBranch(effectiveMgr, rawCaller, r.branch);
+        const cid = (typeof getRecordCustomerId === 'function') ? getRecordCustomerId(r) : String(r.cust_id || r.customer_id || r.cust_name || r.id || '').trim().toUpperCase();
+        monthItems.push({ r, day: pR.d, rawMgr, effectiveMgr, recBranch, rawCaller, cid });
+      }
+      if (lc) {
+        lc._sdlmPrepared = monthItems;
+        lc._sdlmPreparedKey = cacheKey;
+      }
+      return monthItems;
+    }
+
+    /** Compute SDLM metrics dynamically from Paid Data for non-October months (e.g. Nov 2026 when viewing Dec 2026). */
+    function computeDynamicSdlmStats(sdlmDateStr, opts = {}) {
+      const pTarget = parseDateParts(sdlmDateStr);
+      if (!pTarget) return null;
+      if (pTarget.y === 2026 && pTarget.m === 10) return null;
+
+      const isSingleDayOnly = Boolean(opts && opts.isSingleDayOnly);
+      const scopeMgrRaw = String((opts && opts.scopeMgr) || '').trim();
+      const scopeBranchRaw = String((opts && opts.scopeBranch) || '').trim().toUpperCase();
+      const scopeCallerRaw = String((opts && opts.scopeCaller) || '').trim().toUpperCase();
+
+      const scopeMgrUpper = scopeMgrRaw.toUpperCase();
+      const canonScopeMgr = scopeMgrUpper
+        ? ((typeof canonicalizeManagerTargetName === 'function') ? canonicalizeManagerTargetName(scopeMgrUpper) : scopeMgrUpper)
+        : '';
+      const normScopeMgr = canonScopeMgr === 'ANURADHA' ? 'SUBHASHREE' : canonScopeMgr;
+      const normScopeBranch = scopeBranchRaw === 'ANURADHA' ? 'BANGALORE' : scopeBranchRaw;
+      const canonScopeCaller = scopeCallerRaw
+        ? ((typeof formatCallerDisplayName === 'function' ? formatCallerDisplayName(scopeCallerRaw) : scopeCallerRaw).toUpperCase().trim())
+        : '';
+
+      const monthItems = _getDynamicSdlmMonthRecords(pTarget.y, pTarget.m);
+      let sumAmt = 0;
+      let fallbackCases = 0;
+      const seenCusts = new Set();
+      let matchedAny = false;
+
+      for (let i = 0; i < monthItems.length; i++) {
+        const it = monthItems[i];
+        const inDateRange = isSingleDayOnly ? (it.day === pTarget.d) : (it.day >= 1 && it.day <= pTarget.d);
+        if (!inDateRange) continue;
+
+        const r = it.r;
+        const rawMgr = it.rawMgr;
+        const effectiveMgr = it.effectiveMgr;
+        const recBranch = it.recBranch;
+        const rawCaller = it.rawCaller;
 
         if (normScopeMgr) {
           const mgrMatch = (typeof isRecordOwnedByManager === 'function' && isRecordOwnedByManager(r, scopeMgrRaw)) ||
             (effectiveMgr && effectiveMgr === normScopeMgr) ||
             (rawMgr && rawMgr === scopeMgrUpper);
-          if (!mgrMatch) return;
+          if (!mgrMatch) continue;
         }
-        if (normScopeBranch && recBranch !== normScopeBranch) return;
+        if (normScopeBranch && recBranch !== normScopeBranch) continue;
 
-        const cid = (typeof getRecordCustomerId === 'function') ? getRecordCustomerId(r) : String(r.cust_id || r.customer_id || r.cust_name || r.id || '').trim().toUpperCase();
+        const cid = it.cid;
 
         if (canonScopeCaller) {
           let callerAmt = 0;
@@ -14994,12 +15143,12 @@ const CANONICAL_CALLER_DIRECTORY = {
             callerAmt = Number(r.amount) || 0;
             callerHit = true;
           }
-          if (!callerHit) return;
+          if (!callerHit) continue;
           sumAmt += callerAmt;
           matchedAny = true;
           if (cid && callerAmt >= 0) seenCusts.add(cid);
           else fallbackCases += (callerAmt < 0 ? -1 : 1);
-          return;
+          continue;
         }
 
         const rAmt = Number(r.amount) || 0;
@@ -15007,7 +15156,7 @@ const CANONICAL_CALLER_DIRECTORY = {
         matchedAny = true;
         if (cid && rAmt >= 0) seenCusts.add(cid);
         else fallbackCases += (rAmt < 0 ? -1 : 1);
-      });
+      }
 
       const totalCases = !matchedAny ? 0 : (seenCusts.size > 0 ? Math.max(0, seenCusts.size + fallbackCases) : Math.max(0, fallbackCases));
       return {
@@ -20701,11 +20850,13 @@ const CANONICAL_CALLER_DIRECTORY = {
               syncLiveCollectionFromPaidFile(false);
               calculateLeaderboard();
               updateTopKpis();
+              if (typeof renderRolePanels === 'function') renderRolePanels();
+              if (typeof renderPortalTabById === 'function') renderPortalTabById(currentTab || 'today-collection', { skipCloud: true });
 
               // Parallel non-blocking background hydration
               Promise.all([
-                loadPaidFileFromCloud(),
-                loadLeaderboardFromCloud(),
+                loadPaidFileFromCloud({ skipPostSync: true }),
+                loadLeaderboardFromCloud({ skipPostSync: true }),
                 loadTodayProjectionsFromCloud(),
                 loadManagerAssignedTargetsFromCloud()
               ]).then(async () => {
@@ -20721,6 +20872,11 @@ const CANONICAL_CALLER_DIRECTORY = {
                 if (currentTab === 'branch-collection' && typeof renderBranchWiseCollection === 'function') renderBranchWiseCollection();
                 if (currentTab === 'manager-collection' && typeof renderManagerWiseCollection === 'function') renderManagerWiseCollection();
                 if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') renderCallerTargetsTab();
+                if (typeof loadSdlmDailyDataFromCloud === 'function') {
+                  loadSdlmDailyDataFromCloud().then(() => {
+                    if (currentTab === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') renderSdlmComparisonTab();
+                  }).catch(() => {});
+                }
               }).catch(e => console.warn('Background auth cloud sync notice:', e));
 
               return;
@@ -21138,14 +21294,13 @@ const CANONICAL_CALLER_DIRECTORY = {
         calculateLeaderboard();
         updateTopKpis();
 
-        // Parallel non-blocking cloud hydration
+        // Parallel non-blocking cloud hydration (defer 484 KB October SDLM payload until live KPIs are rendered)
         try {
           await Promise.all([
-            loadPaidFileFromCloud(),
-            loadLeaderboardFromCloud(),
+            loadPaidFileFromCloud({ skipPostSync: true }),
+            loadLeaderboardFromCloud({ skipPostSync: true }),
             loadTodayProjectionsFromCloud(),
-            loadManagerAssignedTargetsFromCloud(),
-            (typeof loadSdlmDailyDataFromCloud === 'function' ? loadSdlmDailyDataFromCloud() : Promise.resolve())
+            loadManagerAssignedTargetsFromCloud()
           ]);
           syncLiveCollectionFromPaidFile(false);
           calculateLeaderboard();
@@ -21164,6 +21319,11 @@ const CANONICAL_CALLER_DIRECTORY = {
             renderManagerWiseCollection();
           } else if (currentTab === 'caller-targets' && typeof renderCallerTargetsTab === 'function') {
             renderCallerTargetsTab();
+          }
+          if (typeof loadSdlmDailyDataFromCloud === 'function') {
+            loadSdlmDailyDataFromCloud().then(() => {
+              if (currentTab === 'sdlm-comparison' && typeof renderSdlmComparisonTab === 'function') renderSdlmComparisonTab();
+            }).catch(() => {});
           }
         } catch (err) {
           console.warn('Post-login cloud fetch notice:', err);
@@ -23669,6 +23829,15 @@ const CANONICAL_CALLER_DIRECTORY = {
       // Preserve baseline manual today and baseline AOY
       const isGlobalViewer = (currentRole === 'ADMIN' || currentRole === 'MANAGEMENT' || currentRole === 'BACKEND');
       const myMgrLc = (currentUser ? (currentUser.name || currentUser.username) : currentManager || '').toLowerCase().trim();
+      const lcSync = (typeof _lcTables === 'function') ? _lcTables() : null;
+      const syncSig = `${activeScopeTab}|${activeScopeMonth}|${todayDateStr}|${isGlobalViewer ? 1 : 0}|${myMgrLc}|${(paidFileRecords || []).length}|${collectionRequests ? collectionRequests.length : 0}`;
+      if (lcSync && !notify && !renderOnlyActive && (!opts || !opts.force) && lcSync._syncedSig === syncSig) {
+        if ((!opts || !opts.skipTopKpis) && !lcSync._syncedTopKpis) {
+          lcSync._syncedTopKpis = true;
+          withPortalTabScope('today-collection', updateTopKpis);
+        }
+        return;
+      }
       if (typeof ensureManagersInTeams === 'function') {
         const onlyMgr = (!isGlobalViewer && !window.__inCompanyView && typeof myManagerName === 'function') ? myManagerName() : '';
         ensureManagersInTeams(leaderboardOfficers, onlyMgr);
@@ -23846,6 +24015,10 @@ const CANONICAL_CALLER_DIRECTORY = {
         showToast('Live Collection recalculated directly from PAID DATA!', 'success');
         triggerAutoSaveMIS(500);
       }
+      if (lcSync && !renderOnlyActive) {
+        lcSync._syncedSig = `${activeScopeTab}|${activeScopeMonth}|${todayDateStr}|${isGlobalViewer ? 1 : 0}|${myMgrLc}|${(paidFileRecords || []).length}|${collectionRequests ? collectionRequests.length : 0}`;
+        if (!opts || !opts.skipTopKpis) lcSync._syncedTopKpis = true;
+      }
     }
 
     function calculateLeaderboard() {
@@ -23876,7 +24049,11 @@ const CANONICAL_CALLER_DIRECTORY = {
       const dedupEmpOwner = new Map();
       leaderboardOfficers.forEach(o => {
         if (!o || !o.name) return;
-        const { rawUpper, canonName, key } = resolveDedupCallerIdentity(o, dedupEmpOwner);
+        let { rawUpper, canonName, key } = resolveDedupCallerIdentity(o, dedupEmpOwner);
+        if (canonName === 'SAROJ B' && getManagerStorageKey(o.manager || '') === 'saroj') {
+          canonName = 'SAROJ';
+          key = 'saroj_SAROJ';
+        }
         if (!dedupLeaderboard.has(key)) {
           if (canonName && canonName !== rawUpper && !isManagerEntityRow(o)) {
             o.name = canonName;
@@ -25789,13 +25966,16 @@ var misExpandedManagers = new Set();
 
     async function loadCollectionRequests() {
       if (!supabaseClient) return;
-      try { collectionRequests = (await fetchCollectionRequests()).list; } catch(e) {}
-      updateRequestsBadge();
+      return _coalescedCloud('requests', 4000, async () => {
+        try { collectionRequests = (await fetchCollectionRequests()).list; } catch(e) {}
+        updateRequestsBadge();
+      });
     }
 
     // Read the latest list, apply one change, and write it back, so other users' requests stay.
     async function changeCollectionRequests(apply) {
       if (!supabaseClient) { showToast('Requests need the server connection.', 'error'); return false; }
+      if (typeof _clearCloudCoalesce === 'function') _clearCloudCoalesce('requests');
       const { list, rowId } = await fetchCollectionRequests();
       if (apply(list) === false) { collectionRequests = list; return false; }
       const body = { narration: JSON.stringify(list), updated_at: new Date().toISOString() };
@@ -28709,13 +28889,15 @@ var misExpandedManagers = new Set();
     // Keep each result for the current task only. The cache clears after the task, and
     // at once when the users, the delete lists or the caller list change.
     let _lc = null, _lcQueued = false;
-    let _sC, _sDU, _sDUn, _sDO, _sDOn;
+    let _sC, _sDU, _sDUn, _sDO, _sDOn, _sDPn, _sTR;
     function _lcTables() {
+      const tr = (typeof _tombMetaRev !== 'undefined') ? _tombMetaRev : 0;
+      const dpn = (typeof deletedPaidRecordIds !== 'undefined' && deletedPaidRecordIds) ? deletedPaidRecordIds.size : 0;
       if (!_lc || _sC !== USER_CREDENTIALS || _sDU !== deletedUserKeys || _sDUn !== deletedUserKeys.size ||
-          _sDO !== deletedOfficerKeys || _sDOn !== deletedOfficerKeys.size) {
+          _sDO !== deletedOfficerKeys || _sDOn !== deletedOfficerKeys.size || _sDPn !== dpn || _sTR !== tr) {
         _lc = {};
         _sC = USER_CREDENTIALS; _sDU = deletedUserKeys; _sDUn = deletedUserKeys.size;
-        _sDO = deletedOfficerKeys; _sDOn = deletedOfficerKeys.size;
+        _sDO = deletedOfficerKeys; _sDOn = deletedOfficerKeys.size; _sDPn = dpn; _sTR = tr;
       }
       if (!_lcQueued) { _lcQueued = true; queueMicrotask(() => { _lc = null; _lcQueued = false; }); }
       return _lc;
@@ -28730,26 +28912,22 @@ var misExpandedManagers = new Set();
         return r;
       };
     }
-    // fn(obj, a): result keyed by the object, the fields it reads, and the argument.
-    function _cacheByObj(tag, fn, f1, f2, f3) {
+    // fn(obj, a): result keyed by field values of obj and the argument (hits cache even across cloned objects).
+    function _cacheByVal(tag, fn, keyFn) {
       return function (o, a) {
         if (!o || typeof o !== 'object') return fn(o, a);
         const t = _lcTables();
-        const w = t[tag] || (t[tag] = new WeakMap());
-        let e = w.get(o);
-        if (!e || e.x !== o[f1] || e.y !== o[f2] || (f3 && e.z !== o[f3])) {
-          e = { x: o[f1], y: o[f2], z: f3 ? o[f3] : undefined, m: new Map() };
-          w.set(o, e);
-        }
-        let r = e.m.get(a);
-        if (r === undefined) { r = fn(o, a); e.m.set(a, r); }
+        const m = t[tag] || (t[tag] = new Map());
+        const k = keyFn(o, a);
+        let r = m.get(k);
+        if (r === undefined) { r = fn(o, a); m.set(k, r); }
         return r;
       };
     }
-    isOfficerMatch = _cacheByObj('M', isOfficerMatch, 'name', 'aliases');
-    isOfficerUnderManager = _cacheByObj('U', isOfficerUnderManager, 'name', 'manager');
-    isOfficerTombstoned = _cacheByObj('T', isOfficerTombstoned, 'name', 'manager', 'isManagerSelf');
-    isRecordTombstoned = _cacheByObj('RT', isRecordTombstoned, 'id', 'manager', 'caller_name');
+    isOfficerMatch = _cacheByVal('M', isOfficerMatch, (o, a) => (o.name || '') + '\u0001' + (o.aliases || '') + '\u0002' + (a || ''));
+    isOfficerUnderManager = _cacheByVal('U', isOfficerUnderManager, (o, a) => (o.manager || '') + '\u0001' + (o.name || '') + '\u0002' + (a || ''));
+    isOfficerTombstoned = _cacheByVal('T', isOfficerTombstoned, (o) => (o.manager || '') + '\u0001' + (o.name || '') + '\u0001' + (o.isManagerSelf ? 1 : 0));
+    isRecordTombstoned = _cacheByVal('RT', isRecordTombstoned, (r) => (r.id || '') + '\u0001' + (r.manager || '') + '\u0001' + (r.caller_name || ''));
     resolveManagerUserKey = _cacheByArg('R', resolveManagerUserKey);
     isUserDeleted = _cacheByArg('D', isUserDeleted);
     isManagerName = _cacheByArg('N', isManagerName);
